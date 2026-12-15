@@ -95,10 +95,16 @@ struct CheckFactory {
     cap: Option<u32>,
 }
 
-impl ProviderFactory for CheckFactory {
-    async fn llm(&self, model: &ModelUrl, options: ClientOptions) -> Result<Client, ClientError> {
+impl ProviderFactory<ClientOptions> for CheckFactory {
+    type Client = Client;
+
+    async fn create(
+        &self,
+        model: &ModelUrl,
+        options: ClientOptions,
+    ) -> Result<Client, ClientError> {
         assert_eq!(options.max_output_tokens, self.cap);
-        self.script.llm(model, options).await
+        self.script.create(model, options).await
     }
 }
 

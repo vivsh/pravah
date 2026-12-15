@@ -360,9 +360,11 @@ impl LlmBackend for RecordedClient {
     }
 }
 
-impl ProviderFactory for RecordedFactory {
+impl ProviderFactory<ClientOptions> for RecordedFactory {
+    type Client = Client;
+
     /// Records provider options and creates a deterministic response client.
-    async fn llm(
+    async fn create(
         &self,
         model_url: &ModelUrl,
         options: ClientOptions,

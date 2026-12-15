@@ -20,8 +20,14 @@ struct ToolModel {
     model: ModelUrl,
     options: ClientOptions,
 }
-impl ProviderFactory for ToolFactory {
-    async fn llm(&self, model: &ModelUrl, options: ClientOptions) -> Result<Client, ClientError> {
+impl ProviderFactory<ClientOptions> for ToolFactory {
+    type Client = Client;
+
+    async fn create(
+        &self,
+        model: &ModelUrl,
+        options: ClientOptions,
+    ) -> Result<Client, ClientError> {
         Ok(Client::from_backend(ToolModel {
             model: model.clone(),
             options,

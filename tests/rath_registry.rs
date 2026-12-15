@@ -4,6 +4,10 @@ use pravah::clients::{
 use pravah::testing::ScriptedFactory;
 use pravah::{Chat, Context, GraphError};
 
+#[path = "support/registry.rs"]
+mod registry;
+use registry::builtin_llms;
+
 #[path = "rath_registry/builtin.rs"]
 mod builtin;
 #[path = "rath_registry/routing.rs"]
@@ -29,8 +33,10 @@ enum TestError {
 
 struct PendingFactory;
 
-impl ProviderFactory for PendingFactory {
-    async fn llm(&self, _: &ModelUrl, _: ClientOptions) -> Result<Client, ClientError> {
+impl ProviderFactory<ClientOptions> for PendingFactory {
+    type Client = Client;
+
+    async fn create(&self, _: &ModelUrl, _: ClientOptions) -> Result<Client, ClientError> {
         std::future::pending().await
     }
 }
@@ -54,7 +60,8 @@ async fn configure(input: String, _: Context) -> Result<pravah::AgentConfig, Gra
 /// Cancelling asynchronous provider construction cannot commit a dispatch or alter history.
 #[tokio::test]
 async fn cancelled_construction_preserves_dispatch_snapshot() -> Result<(), TestError> {
-    let registry = ProviderRegistry::new().register("pending", PendingFactory)?;
+    let registry = ProviderRegistry::new()
+        .with_llm_factory(rath::Provider::External("pending".into()), PendingFactory)?;
     let flow = pravah::compile(flow)?;
     let executor = flow
         .prepared()
@@ -86,7 +93,8 @@ async fn cancelled_construction_preserves_dispatch_snapshot() -> Result<(), Test
 #[tokio::test]
 async fn registry_chat_round_trip() -> Result<(), TestError> {
     let factory = ScriptedFactory::new().then_output(serde_json::json!("first"));
-    let registry = ProviderRegistry::new().register("scripted", factory.clone())?;
+    let registry = ProviderRegistry::new()
+        .with_llm_factory(rath::Provider::External("scripted".into()), factory.clone())?;
     let mut chat = Chat::builder::<String, String>()
         .model("scripted:///test")
         .state(7u32)
@@ -98,7 +106,8 @@ async fn registry_chat_round_trip() -> Result<(), TestError> {
     );
     let snapshot = serde_json::from_slice(&serde_json::to_vec(&chat.snapshot()?)?)?;
     let next = ScriptedFactory::new().then_output(serde_json::json!("second"));
-    let registry = ProviderRegistry::new().register("scripted", next.clone())?;
+    let registry = ProviderRegistry::new()
+        .with_llm_factory(rath::Provider::External("scripted".into()), next.clone())?;
     let mut restored = Chat::builder::<String, String>()
         .model("scripted:///test")
         .restore::<u32>(snapshot, Context::default().with_providers(registry))?;

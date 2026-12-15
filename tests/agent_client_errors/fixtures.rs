@@ -21,8 +21,10 @@ pub(super) enum TestError {
 
 struct CreationFailure(ClientError);
 
-impl ProviderFactory for CreationFailure {
-    async fn llm(&self, _: &ModelUrl, _: ClientOptions) -> Result<Client, ClientError> {
+impl ProviderFactory<ClientOptions> for CreationFailure {
+    type Client = Client;
+
+    async fn create(&self, _: &ModelUrl, _: ClientOptions) -> Result<Client, ClientError> {
         Err(self.0.clone())
     }
 }

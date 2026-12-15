@@ -59,7 +59,7 @@ async fn invalid_limits_fail_before_construction() -> Result<(), ClientError> {
                     RateLimitingFactory::new(base).with_limit(Provider::OpenAi, limit)
                 };
                 let error = factory
-                    .llm(&url, ClientOptions::default())
+                    .create(&url, ClientOptions::default())
                     .await
                     .err()
                     .expect("invalid configuration must fail");
@@ -82,7 +82,7 @@ async fn unconfigured_provider_passes_through() -> Result<(), ClientError> {
     let creations = Arc::clone(&base.creations);
     let factory = RateLimitingFactory::new(base).with_limit(Provider::OpenAi, RateLimit::new(0, 0));
     let client = factory
-        .llm(
+        .create(
             &ModelUrl::parse("ollama:///fixture")?,
             ClientOptions::default(),
         )
@@ -109,7 +109,7 @@ async fn valid_limits_execute() -> Result<(), ClientError> {
         } else {
             RateLimitingFactory::new(base).with_limit(Provider::OpenAi, limit)
         };
-        let client = factory.llm(&url, ClientOptions::default()).await?;
+        let client = factory.create(&url, ClientOptions::default()).await?;
         let response = client.execute(&[]).await?;
         assert!(
             matches!(response.output, crate::clients::ClientOutput::Output(value)

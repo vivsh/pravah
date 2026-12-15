@@ -22,9 +22,11 @@ impl CountingFactory {
     }
 }
 
-impl ProviderFactory for CountingFactory {
-    async fn llm(&self, url: &ModelUrl, options: ClientOptions) -> Result<Client, ClientError> {
+impl ProviderFactory<ClientOptions> for CountingFactory {
+    type Client = Client;
+
+    async fn create(&self, url: &ModelUrl, options: ClientOptions) -> Result<Client, ClientError> {
         self.creations.fetch_add(1, Ordering::SeqCst);
-        self.script.llm(url, options).await
+        self.script.create(url, options).await
     }
 }

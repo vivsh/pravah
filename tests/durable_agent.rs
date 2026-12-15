@@ -1,5 +1,9 @@
 //! Deterministic first migration slice: delivery, restoration and Chat parity.
 
+#[path = "support/registry.rs"]
+mod registry;
+use registry::builtin_llms;
+
 #[path = "durable_agent/agent.rs"]
 mod agent;
 #[path = "durable_agent/client_preparation.rs"]
@@ -148,7 +152,7 @@ fn accepted_outcome_is_not_redispatched() -> Result<(), GraphError> {
 
 use pravah::clients::{
     Client, ClientError, ClientOptions, ClientOutput, ClientResponse, LlmBackend, Message,
-    ModelUrl, Provider, ProviderFactory, ProviderRegistry,
+    ModelUrl, Provider, ProviderFactory,
 };
 
 struct Factory(Arc<AtomicUsize>);
@@ -157,8 +161,14 @@ struct Model {
     options: ClientOptions,
     calls: Arc<AtomicUsize>,
 }
-impl ProviderFactory for Factory {
-    async fn llm(&self, model: &ModelUrl, options: ClientOptions) -> Result<Client, ClientError> {
+impl ProviderFactory<ClientOptions> for Factory {
+    type Client = Client;
+
+    async fn create(
+        &self,
+        model: &ModelUrl,
+        options: ClientOptions,
+    ) -> Result<Client, ClientError> {
         Ok(Client::from_backend(Model {
             model: model.clone(),
             options,
@@ -184,9 +194,7 @@ impl LlmBackend for Model {
 }
 
 fn context(calls: &Arc<AtomicUsize>) -> Context {
-    Context::default().with_providers(ProviderRegistry::with_builtin_factory(Factory(
-        calls.clone(),
-    )))
+    Context::default().with_providers(crate::builtin_llms(Factory(calls.clone())))
 }
 
 fn builder() -> pravah::ChatBuilder<String, String> {

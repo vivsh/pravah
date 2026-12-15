@@ -58,8 +58,7 @@ async fn recorded_builtin_chat_restores_with_production_context() -> Result<(), 
         .then_output(json!("second"));
     let preparations = Arc::new(AtomicUsize::new(0));
     let store = CapturingHistoryStore::new();
-    let ctx =
-        Context::default().with_providers(ProviderRegistry::with_builtin_factory(script.clone()));
+    let ctx = Context::default().with_providers(crate::builtin_llms(script.clone()));
     let mut chat = definition()
         .state(7u32)
         .store(store.clone())

@@ -103,8 +103,10 @@ struct InspectFactory {
     catalogue: Value,
 }
 
-impl ProviderFactory for InspectFactory {
-    async fn llm(&self, url: &ModelUrl, options: ClientOptions) -> Result<Client, ClientError> {
+impl ProviderFactory<ClientOptions> for InspectFactory {
+    type Client = Client;
+
+    async fn create(&self, url: &ModelUrl, options: ClientOptions) -> Result<Client, ClientError> {
         for tool in &options.tools {
             let record = self
                 .catalogue
@@ -119,7 +121,7 @@ impl ProviderFactory for InspectFactory {
                 record["description"].as_str().expect("description")
             );
         }
-        self.script.llm(url, options).await
+        self.script.create(url, options).await
     }
 }
 

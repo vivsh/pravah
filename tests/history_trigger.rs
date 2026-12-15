@@ -13,10 +13,16 @@ struct CountFactory {
     creates: Arc<AtomicUsize>,
 }
 
-impl ProviderFactory for CountFactory {
-    async fn llm(&self, model: &ModelUrl, options: ClientOptions) -> Result<Client, ClientError> {
+impl ProviderFactory<ClientOptions> for CountFactory {
+    type Client = Client;
+
+    async fn create(
+        &self,
+        model: &ModelUrl,
+        options: ClientOptions,
+    ) -> Result<Client, ClientError> {
         self.creates.fetch_add(1, Ordering::SeqCst);
-        self.script.llm(model, options).await
+        self.script.create(model, options).await
     }
 }
 

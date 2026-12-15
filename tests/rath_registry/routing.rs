@@ -20,10 +20,12 @@ struct CountingFactory {
     script: ScriptedFactory,
 }
 
-impl ProviderFactory for CountingFactory {
-    async fn llm(&self, url: &ModelUrl, options: ClientOptions) -> Result<Client, ClientError> {
+impl ProviderFactory<ClientOptions> for CountingFactory {
+    type Client = Client;
+
+    async fn create(&self, url: &ModelUrl, options: ClientOptions) -> Result<Client, ClientError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
-        self.script.llm(url, options).await
+        self.script.create(url, options).await
     }
 }
 
@@ -36,9 +38,8 @@ async fn clones_share_factory_until_last_execution_drops() -> Result<(), TestErr
         .then_output(json!("one"))
         .then_output(json!("two"))
         .then_output(json!("three"));
-    let ctx = Context::default().with_providers(ProviderRegistry::with_builtin_factory(
-        CountingFactory { calls, script },
-    ));
+    let ctx =
+        Context::default().with_providers(crate::builtin_llms(CountingFactory { calls, script }));
     let mut first = definition().build(ctx.clone())?;
     let mut second = definition().build(ctx.clone())?;
     drop(ctx);
@@ -65,10 +66,9 @@ async fn clones_share_factory_until_last_execution_drops() -> Result<(), TestErr
 async fn registry_replacement_has_no_override_chain() -> Result<(), TestError> {
     let original = ScriptedFactory::new().then_output(json!("original"));
     let replacement = ScriptedFactory::new().then_output(json!("replacement"));
-    let ctx =
-        Context::default().with_providers(ProviderRegistry::with_builtin_factory(original.clone()));
+    let ctx = Context::default().with_providers(crate::builtin_llms(original.clone()));
     let retained = ctx.clone();
-    let ctx = ctx.with_providers(ProviderRegistry::with_builtin_factory(replacement.clone()));
+    let ctx = ctx.with_providers(crate::builtin_llms(replacement.clone()));
     let mut chat = definition().build(ctx)?;
     assert_eq!(chat.send("question").await?.output, "replacement");
     assert!(original.calls().is_empty());
@@ -83,7 +83,7 @@ async fn registry_replacement_has_no_override_chain() -> Result<(), TestError> {
 async fn last_registry_wins_in_both_orders() -> Result<(), TestError> {
     for inject_last in [false, true] {
         let script = ScriptedFactory::new().then_output(json!("recorded"));
-        let injected = ProviderRegistry::with_builtin_factory(script.clone());
+        let injected = crate::builtin_llms(script.clone());
         let empty = ProviderRegistry::new();
         let (first, last) = if inject_last {
             (empty, injected)
@@ -119,9 +119,11 @@ async fn last_registry_wins_in_both_orders() -> Result<(), TestError> {
 
 struct CheckOptions(ScriptedFactory);
 
-impl ProviderFactory for CheckOptions {
+impl ProviderFactory<ClientOptions> for CheckOptions {
+    type Client = Client;
+
     /// Checks the effective generation settings at the real Chat construction boundary.
-    async fn llm(&self, url: &ModelUrl, options: ClientOptions) -> Result<Client, ClientError> {
+    async fn create(&self, url: &ModelUrl, options: ClientOptions) -> Result<Client, ClientError> {
         assert_eq!(url.provider(), &Provider::Anthropic);
         assert_eq!(url.model(), "recorded-model");
         assert_eq!(url.temperature(), Some(0.7));
@@ -139,7 +141,7 @@ impl ProviderFactory for CheckOptions {
         assert!(
             matches!(&options.response_format, ResponseFormat::JsonSchema {schema} if schema.get("type") == Some(&json!("string")))
         );
-        self.0.llm(url, options).await
+        self.0.create(url, options).await
     }
 }
 
@@ -147,9 +149,7 @@ impl ProviderFactory for CheckOptions {
 #[tokio::test]
 async fn injected_factory_receives_effective_chat_options() -> Result<(), TestError> {
     let script = ScriptedFactory::new().then_output(json!("answer"));
-    let ctx = Context::default().with_providers(ProviderRegistry::with_builtin_factory(
-        CheckOptions(script.clone()),
-    ));
+    let ctx = Context::default().with_providers(crate::builtin_llms(CheckOptions(script.clone())));
     let mut chat = definition()
         .model("anthropic:///recorded-model?temperature=0.7&thinking=high&cache=1h")
         .instructions("Preserve these instructions.")
@@ -163,9 +163,11 @@ async fn injected_factory_receives_effective_chat_options() -> Result<(), TestEr
 
 struct BrokenFactory(Arc<AtomicUsize>);
 
-impl ProviderFactory for BrokenFactory {
+impl ProviderFactory<ClientOptions> for BrokenFactory {
+    type Client = Client;
+
     /// Echoes a locator-resolved synthetic credential so registry redaction is exercised.
-    async fn llm(&self, url: &ModelUrl, _: ClientOptions) -> Result<Client, ClientError> {
+    async fn create(&self, url: &ModelUrl, _: ClientOptions) -> Result<Client, ClientError> {
         self.0.fetch_add(1, Ordering::SeqCst);
         let secret = url.api_key().unwrap_or("no credential");
         Err(ClientError::new(
@@ -182,9 +184,7 @@ async fn creation_failure_has_no_fallback_and_redacts_credentials() -> Result<()
     let secret = std::env::var("PATH").map_err(|_| TestError::Missing("PATH fixture"))?;
     assert!(!secret.is_empty());
     let calls = Arc::new(AtomicUsize::new(0));
-    let ctx = Context::default().with_providers(ProviderRegistry::with_builtin_factory(
-        BrokenFactory(calls.clone()),
-    ));
+    let ctx = Context::default().with_providers(crate::builtin_llms(BrokenFactory(calls.clone())));
     let mut chat = definition()
         .model("openai:///recorded-model?api_key_env=PATH")
         .build(ctx)?;
@@ -228,8 +228,7 @@ async fn creation_failure_has_no_fallback_and_redacts_credentials() -> Result<()
 /// A cancelled, configured invocation restores against its production definition without dispatch.
 #[tokio::test]
 async fn cancelled_builtin_dispatch_restores_unfinished_checkpoint() -> Result<(), TestError> {
-    let ctx =
-        Context::default().with_providers(ProviderRegistry::with_builtin_factory(PendingFactory));
+    let ctx = Context::default().with_providers(crate::builtin_llms(PendingFactory));
     let mut chat = definition().build(ctx)?;
     {
         let send = chat.send_with_key("question", "pending-key");
@@ -270,12 +269,10 @@ async fn execution_failure_does_not_retry() -> Result<(), TestError> {
         .then_err(ClientError::new(ErrorKind::Timeout, "recorded timeout"))
         .then_output(json!("must not run"));
     let calls = Arc::new(AtomicUsize::new(0));
-    let ctx = Context::default().with_providers(ProviderRegistry::with_builtin_factory(
-        CountingFactory {
-            calls: calls.clone(),
-            script: script.clone(),
-        },
-    ));
+    let ctx = Context::default().with_providers(crate::builtin_llms(CountingFactory {
+        calls: calls.clone(),
+        script: script.clone(),
+    }));
     let mut chat = definition().build(ctx)?;
     let error = chat
         .send("question")
@@ -313,9 +310,8 @@ async fn invalid_settings_never_reach_injected_factory() -> Result<(), TestError
         (MODEL, json!([])),
     ] {
         let calls = Arc::new(AtomicUsize::new(0));
-        let ctx = Context::default().with_providers(ProviderRegistry::with_builtin_factory(
-            BrokenFactory(calls.clone()),
-        ));
+        let ctx =
+            Context::default().with_providers(crate::builtin_llms(BrokenFactory(calls.clone())));
         let mut chat = definition()
             .model(model)
             .provider_config(config)
@@ -345,8 +341,8 @@ async fn invalid_settings_never_reach_injected_factory() -> Result<(), TestError
 async fn external_registration_is_not_intercepted() -> Result<(), TestError> {
     let builtin = ScriptedFactory::new().then_output(json!("builtin"));
     let external = ScriptedFactory::new().then_output(json!("external"));
-    let providers = ProviderRegistry::with_builtin_factory(builtin.clone())
-        .register("recorded", external.clone())?;
+    let providers = crate::builtin_llms(builtin.clone())
+        .with_llm_factory(Provider::External("recorded".into()), external.clone())?;
     let mut chat = definition()
         .model("recorded:///model")
         .build(Context::default().with_providers(providers))?;

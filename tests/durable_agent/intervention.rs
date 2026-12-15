@@ -19,7 +19,7 @@ fn definition() -> pravah::ChatBuilder<String, String> {
 }
 
 fn scripted_context(factory: &ScriptedFactory) -> Context {
-    Context::default().with_providers(ProviderRegistry::with_builtin_factory(factory.clone()))
+    Context::default().with_providers(crate::builtin_llms(factory.clone()))
 }
 
 /// Drives external operations normally, stopping at the next visible turn boundary.

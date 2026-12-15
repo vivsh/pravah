@@ -183,7 +183,7 @@ enforcement.
 
 ## Inspect Client Errors
 
-Pravah uses Rath 0.3's structured `ClientError`. Inspect its classification
+Pravah uses Rath's structured `ClientError`. Inspect its classification
 instead of matching the former error enum variants:
 
 ```rust
@@ -459,31 +459,42 @@ Use `base_url` for compatible proxies or self-hosted endpoints.
 
 ## Provider Registries
 
-Graph agents use Rath's built-in providers unless the runtime `Context`
-supplies an application-owned registry:
+Graph agents use Rath's built-in providers by default. Register an application
+factory on the runtime `Context` to handle a custom scheme such as `company:///model`.
 
 ```rust
-use pravah::{Context, clients::ProviderRegistry};
+use pravah::Context;
+use pravah::clients::{
+    Client, ClientError, ClientOptions, Provider, ProviderFactory, ProviderRegistry,
+};
 
-let providers = ProviderRegistry::with_builtins()
-    .register("company", my_factory)?;
-let ctx = Context::default().with_providers(providers);
+fn company_context(
+    factory: impl ProviderFactory<ClientOptions, Client = Client> + 'static,
+) -> Result<Context, ClientError> {
+    let registry = ProviderRegistry::with_builtins()
+        .with_llm_factory(Provider::External("company".into()), factory)?;
+    Ok(Context::default().with_providers(registry))
+}
 ```
 
-Use `company:///model` to select that factory. Built-in scheme names cannot
-be replaced. Use `ProviderRegistry::new()` to allow only explicit registrations.
+Use `ProviderRegistry::new()` to enable only explicitly registered capabilities.
+Passing a built-in identity such as `Provider::OpenAi` to `with_llm_factory`
+overrides just that provider's language models. A duplicate binding fails at
+registration. If the selected factory rejects a request, its error is final.
 
-The registry is runtime-only. Bind it through the context when starting or
-restoring. Implement Rath's re-exported `ProviderFactory::llm` for asynchronous
-construction and `LlmBackend` for execution. Return `Client::from_backend(backend)`;
-`Client` is a concrete handle; do not wrap it in `Box<dyn Client>`.
+Implement `ProviderFactory<ClientOptions>` with `type Client = Client` and
+`async fn create(&self, model: &ModelUrl, options: ClientOptions)`. Construct
+the handle with `Client::from_backend` and implement execution in `LlmBackend`.
+The [streaming example](../examples/graph_chat_stream.rs) shows a complete
+local implementation. Supply the registry again when restoring a snapshot.
 
 ## Client Layers
 
-Compatibility-only client layers can decorate an application provider factory.
-No retries or rate limits are installed by default:
+Legacy client layers can decorate an application factory. The following
+configuration adds tracing, retries and a shared rate limit for one provider.
 
 ```rust
+use pravah::Context;
 use pravah::clients::{Provider, ProviderRegistry};
 use pravah::legacy::{RateLimit, RateLimitLayer, RetryConfig, RetryLayer, TracingLayer};
 use tokio::time::Duration;
@@ -495,11 +506,12 @@ let factory = RateLimitLayer::new()
     .with_limit(Provider::External("company".into()), RateLimit::new(60_000, 4))
     .layer(factory);
 
-let providers = ProviderRegistry::with_builtins().register("company", factory)?;
+let providers = ProviderRegistry::with_builtins()
+    .with_llm_factory(Provider::External("company".into()), factory)?;
 let ctx = Context::default().with_providers(providers);
 ```
 
-Retry multipliers must be finite and nonnegative; zero and fractional multipliers
+Retry multipliers must be finite and nonnegative. Zero and fractional multipliers
 are supported. Rate limits require non-zero RPM and burst values. The builders
 retain these settings, and client creation returns `ErrorKind::Validation` for an
 invalid policy before calling the underlying provider factory. A rate limit is

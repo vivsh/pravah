@@ -1,6 +1,7 @@
 use super::*;
 use crate::clients::{
-    Client, ClientOutput, ClientResponse, ErrorKind, LlmBackend, Message, ModelUrl, ProviderFactory,
+    Client, ClientOutput, ClientResponse, ErrorKind, LlmBackend, Message, ModelUrl, Provider,
+    ProviderFactory,
 };
 use crate::clients::{ClientError, ClientOptions};
 use rath::llm::{TokenCount, TokenCountSource};
@@ -26,8 +27,10 @@ struct CountingBackend {
     options: ClientOptions,
 }
 
-impl ProviderFactory for CountingFactory {
-    async fn llm(&self, url: &ModelUrl, options: ClientOptions) -> Result<Client, ClientError> {
+impl ProviderFactory<ClientOptions> for CountingFactory {
+    type Client = Client;
+
+    async fn create(&self, url: &ModelUrl, options: ClientOptions) -> Result<Client, ClientError> {
         self.0.fetch_add(1, Ordering::SeqCst);
         Ok(Client::from_backend(CountingBackend {
             calls: self.0.clone(),
@@ -69,9 +72,10 @@ impl LlmBackend for CountingBackend {
 async fn builtin_factory_preserves_url_option_precedence() -> Result<(), ClientError> {
     use crate::clients::{CacheControl, ThinkingLevel};
     let calls = Arc::new(AtomicUsize::new(0));
-    let context = Context::default().with_providers(ProviderRegistry::with_builtin_factory(
-        CountingFactory(calls.clone()),
-    ));
+    let context = Context::default().with_providers(
+        ProviderRegistry::new()
+            .with_llm_factory(Provider::Anthropic, CountingFactory(calls.clone()))?,
+    );
     let options = ClientOptions::default()
         .with_temperature(0.1)
         .with_thinking(Some(ThinkingLevel::Low))
@@ -95,9 +99,9 @@ async fn builtin_factory_preserves_url_option_precedence() -> Result<(), ClientE
 async fn injected_client_outlives_context_and_retains_counting() -> Result<(), ClientError> {
     let calls = Arc::new(AtomicUsize::new(0));
     let weak = Arc::downgrade(&calls);
-    let context = Context::default().with_providers(ProviderRegistry::with_builtin_factory(
-        CountingFactory(calls),
-    ));
+    let context = Context::default().with_providers(
+        ProviderRegistry::new().with_llm_factory(Provider::OpenAi, CountingFactory(calls))?,
+    );
     let client = context
         .providers()
         .llm("openai:///recorded", ClientOptions::default())
@@ -133,14 +137,13 @@ async fn injected_client_outlives_context_and_retains_counting() -> Result<(), C
     Ok(())
 }
 
-struct UnsupportedFactory;
-impl ProviderFactory for UnsupportedFactory {}
-
-/// A factory without LLM support fails explicitly rather than selecting a built-in client.
+/// An unbound LLM stays disabled even when a different provider has a factory.
 #[tokio::test]
 async fn unsupported_injected_capability_has_no_fallback() -> Result<(), ClientError> {
-    let context = Context::default()
-        .with_providers(ProviderRegistry::with_builtin_factory(UnsupportedFactory));
+    let calls = Arc::new(AtomicUsize::new(0));
+    let registry = ProviderRegistry::new()
+        .with_llm_factory(Provider::Ollama, CountingFactory(calls.clone()))?;
+    let context = Context::default().with_providers(registry);
     let error = context
         .providers()
         .llm("openai:///recorded", ClientOptions::default())
@@ -148,6 +151,8 @@ async fn unsupported_injected_capability_has_no_fallback() -> Result<(), ClientE
         .err()
         .ok_or_else(|| ClientError::new(ErrorKind::Validation, "expected unsupported LLM"))?;
     assert_eq!(error.kind(), ErrorKind::UnsupportedCapability);
+    assert_eq!(error.provider(), Some(&Provider::OpenAi));
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
     Ok(())
 }
 
@@ -156,9 +161,10 @@ async fn unsupported_injected_capability_has_no_fallback() -> Result<(), ClientE
 async fn builtin_registry_replaces_injected_factory() -> Result<(), ClientError> {
     let calls = Arc::new(AtomicUsize::new(0));
     let context = Context::default()
-        .with_providers(ProviderRegistry::with_builtin_factory(CountingFactory(
-            calls.clone(),
-        )))
+        .with_providers(
+            ProviderRegistry::new()
+                .with_llm_factory(Provider::Ollama, CountingFactory(calls.clone()))?,
+        )
         .with_providers(ProviderRegistry::with_builtins());
     let client = context
         .providers()
@@ -166,5 +172,25 @@ async fn builtin_registry_replaces_injected_factory() -> Result<(), ClientError>
         .await?;
     assert_eq!(client.model_url().model(), "recorded");
     assert_eq!(calls.load(Ordering::SeqCst), 0);
+    Ok(())
+}
+
+/// A selective LLM override leaves the same provider's built-in embedding client usable.
+#[tokio::test]
+async fn llm_override_preserves_embedding_dispatch() -> Result<(), ClientError> {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let registry = ProviderRegistry::with_builtins()
+        .with_llm_factory(Provider::Ollama, CountingFactory(calls.clone()))?;
+    let context = Context::default().with_providers(registry);
+    let providers = context.providers();
+    providers
+        .embeddings("ollama:///embedding", Default::default())
+        .await?;
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    let client = providers
+        .llm("ollama:///chat", ClientOptions::default())
+        .await?;
+    assert_eq!(client.model_url().model(), "chat");
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
     Ok(())
 }

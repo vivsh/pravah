@@ -132,7 +132,7 @@ impl LlmBackend for RateLimitingClient {
 /// Client-factory wrapper that applies per-provider async rate limits.
 /// Providers without a configured limit pass through unchanged.
 /// Client creation rejects zero rate or burst before calling the inner factory.
-pub struct RateLimitingFactory<F: ProviderFactory> {
+pub struct RateLimitingFactory<F: ProviderFactory<ClientOptions, Client = Client>> {
     inner: F,
     buckets: HashMap<String, Arc<TokenBucket>>,
 }
@@ -157,7 +157,7 @@ impl RateLimitLayer {
     }
 }
 
-impl<F: ProviderFactory> RateLimitingFactory<F> {
+impl<F: ProviderFactory<ClientOptions, Client = Client>> RateLimitingFactory<F> {
     /// Wraps `inner` with no limits configured.
     pub fn new(inner: F) -> Self {
         Self {
@@ -177,8 +177,12 @@ impl<F: ProviderFactory> RateLimitingFactory<F> {
     }
 }
 
-impl<F: ProviderFactory> ProviderFactory for RateLimitingFactory<F> {
-    async fn llm(
+impl<F: ProviderFactory<ClientOptions, Client = Client>> ProviderFactory<ClientOptions>
+    for RateLimitingFactory<F>
+{
+    type Client = Client;
+
+    async fn create(
         &self,
         model_url: &ModelUrl,
         options: ClientOptions,
@@ -187,7 +191,7 @@ impl<F: ProviderFactory> ProviderFactory for RateLimitingFactory<F> {
         if let Some(bucket) = bucket {
             bucket.validate()?;
         }
-        let inner = self.inner.llm(model_url, options).await?;
+        let inner = self.inner.create(model_url, options).await?;
         match bucket {
             Some(bucket) => Ok(Client::from_backend(RateLimitingClient {
                 inner,
@@ -200,7 +204,10 @@ impl<F: ProviderFactory> ProviderFactory for RateLimitingFactory<F> {
 
 impl RateLimitLayer {
     /// Wraps a provider factory with this execution policy.
-    pub fn layer<F: ProviderFactory>(self, inner: F) -> RateLimitingFactory<F> {
+    pub fn layer<F: ProviderFactory<ClientOptions, Client = Client>>(
+        self,
+        inner: F,
+    ) -> RateLimitingFactory<F> {
         self.limits.into_iter().fold(
             RateLimitingFactory::new(inner),
             |factory, (provider, limit)| factory.with_limit(provider, limit),

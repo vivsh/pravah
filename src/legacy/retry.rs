@@ -131,7 +131,7 @@ impl LlmBackend for RetryingClient {
 /// Client-factory wrapper that retries transient LLM failures with exponential backoff.
 /// Retries apply only to `execute()`.
 /// Client creation rejects invalid retry configuration before calling the inner factory.
-pub struct RetryingFactory<F: ProviderFactory> {
+pub struct RetryingFactory<F: ProviderFactory<ClientOptions, Client = Client>> {
     inner: F,
     config: RetryConfig,
 }
@@ -149,7 +149,7 @@ impl RetryLayer {
     }
 }
 
-impl<F: ProviderFactory> RetryingFactory<F> {
+impl<F: ProviderFactory<ClientOptions, Client = Client>> RetryingFactory<F> {
     /// Wraps `inner` with the default retry policy.
     pub fn new(inner: F) -> Self {
         Self {
@@ -165,14 +165,18 @@ impl<F: ProviderFactory> RetryingFactory<F> {
     }
 }
 
-impl<F: ProviderFactory> ProviderFactory for RetryingFactory<F> {
-    async fn llm(
+impl<F: ProviderFactory<ClientOptions, Client = Client>> ProviderFactory<ClientOptions>
+    for RetryingFactory<F>
+{
+    type Client = Client;
+
+    async fn create(
         &self,
         model_url: &ModelUrl,
         options: ClientOptions,
     ) -> Result<Client, ClientError> {
         self.config.validate()?;
-        let inner = self.inner.llm(model_url, options).await?;
+        let inner = self.inner.create(model_url, options).await?;
         Ok(Client::from_backend(RetryingClient {
             inner,
             config: self.config.clone(),
@@ -182,7 +186,10 @@ impl<F: ProviderFactory> ProviderFactory for RetryingFactory<F> {
 
 impl RetryLayer {
     /// Wraps a provider factory with this execution policy.
-    pub fn layer<F: ProviderFactory>(self, inner: F) -> RetryingFactory<F> {
+    pub fn layer<F: ProviderFactory<ClientOptions, Client = Client>>(
+        self,
+        inner: F,
+    ) -> RetryingFactory<F> {
         RetryingFactory::new(inner).with_config(self.config)
     }
 }

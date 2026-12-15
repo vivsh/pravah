@@ -46,24 +46,28 @@ impl LlmBackend for TracingClient {
 }
 
 /// Client-factory wrapper that logs requests and responses at the client boundary.
-pub struct TracingFactory<F: ProviderFactory> {
+pub struct TracingFactory<F: ProviderFactory<ClientOptions, Client = Client>> {
     inner: F,
 }
 
-impl<F: ProviderFactory> TracingFactory<F> {
+impl<F: ProviderFactory<ClientOptions, Client = Client>> TracingFactory<F> {
     /// Wraps `inner` with request/response logging.
     pub fn new(inner: F) -> Self {
         Self { inner }
     }
 }
 
-impl<F: ProviderFactory> ProviderFactory for TracingFactory<F> {
-    async fn llm(
+impl<F: ProviderFactory<ClientOptions, Client = Client>> ProviderFactory<ClientOptions>
+    for TracingFactory<F>
+{
+    type Client = Client;
+
+    async fn create(
         &self,
         model_url: &ModelUrl,
         options: ClientOptions,
     ) -> Result<Client, ClientError> {
-        let inner = self.inner.llm(model_url, options).await?;
+        let inner = self.inner.create(model_url, options).await?;
         Ok(Client::from_backend(TracingClient { inner }))
     }
 }
@@ -74,7 +78,10 @@ pub struct TracingLayer;
 
 impl TracingLayer {
     /// Wraps a provider factory with this execution policy.
-    pub fn layer<F: ProviderFactory>(self, inner: F) -> TracingFactory<F> {
+    pub fn layer<F: ProviderFactory<ClientOptions, Client = Client>>(
+        self,
+        inner: F,
+    ) -> TracingFactory<F> {
         TracingFactory::new(inner)
     }
 }

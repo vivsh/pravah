@@ -10,12 +10,26 @@ permissions:
 jobs:
   rust:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: pravah
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: pravah
+      - name: Check out Rath 0.4.0
+        uses: actions/checkout@v4
+        with:
+          repository: vivsh/rath-rs
+          ref: 4f29066f7a363c825b9fa8ca2a2aebd9a5532a63
+          path: rath
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: pravah
       - name: Formatting
         run: cargo fmt --all -- --check
       - name: Clippy
@@ -38,5 +52,5 @@ jobs:
           cargo run --quiet -p pravah --example graph_agent_control --features testing
           cargo run --quiet -p pravah --example graph_diagram
           cargo run --quiet -p pravah --example graph_chat_builder --features testing
-      - name: Package Pravah
-        run: cargo package -p pravah
+      - name: Verify the Pravah package against the pinned Rath checkout
+        run: cargo package -p pravah --config 'patch.crates-io.rath-rs.path="../rath"'

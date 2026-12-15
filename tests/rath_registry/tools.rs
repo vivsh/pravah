@@ -38,9 +38,11 @@ struct ToolFactory {
     calls: Arc<AtomicUsize>,
 }
 
-impl ProviderFactory for ToolFactory {
+impl ProviderFactory<ClientOptions> for ToolFactory {
+    type Client = Client;
+
     /// Both dispatches retain the output cap while conclusion removes only the domain tools.
-    async fn llm(&self, url: &ModelUrl, options: ClientOptions) -> Result<Client, ClientError> {
+    async fn create(&self, url: &ModelUrl, options: ClientOptions) -> Result<Client, ClientError> {
         let dispatch = self.calls.fetch_add(1, Ordering::SeqCst);
         assert_eq!(options.max_output_tokens, Some(128));
         match dispatch {
@@ -66,7 +68,7 @@ impl ProviderFactory for ToolFactory {
                 ));
             }
         }
-        self.script.llm(url, options).await
+        self.script.create(url, options).await
     }
 }
 
@@ -81,11 +83,10 @@ async fn injected_tools_and_budgets_restore_without_production_dispatch() -> Res
         )])
         .then_output(json!("answer"));
     let calls = Arc::new(AtomicUsize::new(0));
-    let ctx =
-        Context::default().with_providers(ProviderRegistry::with_builtin_factory(ToolFactory {
-            script: script.clone(),
-            calls: calls.clone(),
-        }));
+    let ctx = Context::default().with_providers(crate::builtin_llms(ToolFactory {
+        script: script.clone(),
+        calls: calls.clone(),
+    }));
     let mut chat = definition().build(ctx)?;
     assert_eq!(
         chat.send_with_key("question", "message-1").await?.output,

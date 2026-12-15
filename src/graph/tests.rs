@@ -2284,8 +2284,10 @@ impl LlmBackend for EdgeScriptedClient {
     }
 }
 
-impl ProviderFactory for EdgeScriptedFactory {
-    async fn llm(
+impl ProviderFactory<ClientOptions> for EdgeScriptedFactory {
+    type Client = Client;
+
+    async fn create(
         &self,
         model_url: &ModelUrl,
         options: ClientOptions,

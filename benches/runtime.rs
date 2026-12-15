@@ -86,8 +86,10 @@ impl LlmBackend for BenchmarkClient {
     }
 }
 
-impl ProviderFactory for BenchmarkClientFactory {
-    async fn llm(
+impl ProviderFactory<ClientOptions> for BenchmarkClientFactory {
+    type Client = Client;
+
+    async fn create(
         &self,
         model_url: &ModelUrl,
         options: ClientOptions,

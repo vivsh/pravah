@@ -52,8 +52,10 @@ impl LlmBackend for FlakyClient {
     }
 }
 
-impl ProviderFactory for FlakyFactory {
-    async fn llm(
+impl ProviderFactory<ClientOptions> for FlakyFactory {
+    type Client = Client;
+
+    async fn create(
         &self,
         model_url: &ModelUrl,
         _options: ClientOptions,
@@ -79,7 +81,7 @@ async fn layers_compose() -> Result<(), ClientError> {
         .layer(factory);
 
     let client = crate::clients::ProviderRegistry::new()
-        .register("test", factory)?
+        .with_llm_factory(Provider::External("test".into()), factory)?
         .llm("test:///test-model", ClientOptions::default())
         .await?;
     let response = client

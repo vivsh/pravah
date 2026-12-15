@@ -7,15 +7,17 @@ struct CountingFactory {
     scripted: ScriptedFactory,
 }
 
-impl ProviderFactory for CountingFactory {
-    async fn llm(
+impl ProviderFactory<ClientOptions> for CountingFactory {
+    type Client = Client;
+
+    async fn create(
         &self,
         model: &ModelUrl,
         mut options: ClientOptions,
     ) -> Result<Client, ClientError> {
         self.builds.fetch_add(1, Ordering::SeqCst);
         options.temperature = Some(0.25);
-        self.scripted.llm(model, options).await
+        self.scripted.create(model, options).await
     }
 }
 
@@ -33,7 +35,7 @@ impl Compactor for CheckOptions {
 }
 
 fn counted_context(builds: &Arc<AtomicUsize>, scripted: &ScriptedFactory) -> Context {
-    Context::default().with_providers(ProviderRegistry::with_builtin_factory(CountingFactory {
+    Context::default().with_providers(crate::builtin_llms(CountingFactory {
         builds: builds.clone(),
         scripted: scripted.clone(),
     }))
@@ -79,8 +81,10 @@ async fn budget_guidance_retains_provider_preparation() -> Result<(), GraphError
 
 struct FailingFactory(Arc<AtomicUsize>);
 
-impl ProviderFactory for FailingFactory {
-    async fn llm(&self, _: &ModelUrl, _: ClientOptions) -> Result<Client, ClientError> {
+impl ProviderFactory<ClientOptions> for FailingFactory {
+    type Client = Client;
+
+    async fn create(&self, _: &ModelUrl, _: ClientOptions) -> Result<Client, ClientError> {
         self.0.fetch_add(1, Ordering::SeqCst);
         Err(ClientError::new(
             pravah::clients::ErrorKind::Validation,
@@ -93,9 +97,8 @@ impl ProviderFactory for FailingFactory {
 #[tokio::test]
 async fn unused_client_removal_preserves_creation_errors() -> Result<(), GraphError> {
     let builds = Arc::new(AtomicUsize::new(0));
-    let context = Context::default().with_providers(ProviderRegistry::with_builtin_factory(
-        FailingFactory(builds.clone()),
-    ));
+    let context =
+        Context::default().with_providers(crate::builtin_llms(FailingFactory(builds.clone())));
     let mut chat = builder().build(context)?;
     chat.submit_with_key("question", "key")?;
     loop {

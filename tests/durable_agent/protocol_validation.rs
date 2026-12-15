@@ -27,9 +27,8 @@ async fn response_protocol_and_codec_fidelity() -> Result<(), GraphError> {
         .with_provider_model(Some("model".into()))
         .with_raw_metadata(Some(json!({"raw":[true,"text"]}))),
     );
-    let mut chat = builder().build(
-        Context::default().with_providers(ProviderRegistry::with_builtin_factory(factory)),
-    )?;
+    let mut chat =
+        builder().build(Context::default().with_providers(crate::builtin_llms(factory)))?;
     chat.submit("question")?;
     let request = preparation::pending(&mut chat).await?;
     let response = chat.executor().execute(&request).await;
@@ -115,9 +114,8 @@ async fn response_validation_does_not_copy_metadata() -> Result<(), GraphError> 
             ClientResponse::new(Provider::OpenAi, ClientOutput::Output(json!("answer")))
                 .with_raw_metadata(Some(json!({"data": vec!["value".repeat(100); count]}))),
         );
-        let mut chat = builder().build(
-            Context::default().with_providers(ProviderRegistry::with_builtin_factory(factory)),
-        )?;
+        let mut chat =
+            builder().build(Context::default().with_providers(crate::builtin_llms(factory)))?;
         chat.submit("question")?;
         let request = preparation::pending(&mut chat).await?;
         let response = chat.executor().execute(&request).await;

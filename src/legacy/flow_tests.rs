@@ -132,8 +132,10 @@ impl LlmBackend for CapturingClient {
     }
 }
 
-impl ProviderFactory for CapturingFactory {
-    async fn llm(
+impl ProviderFactory<ClientOptions> for CapturingFactory {
+    type Client = Client;
+
+    async fn create(
         &self,
         model_url: &ModelUrl,
         options: ClientOptions,

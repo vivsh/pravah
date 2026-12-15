@@ -12,10 +12,10 @@ use crate::clients::{
 /// Registers a fake backend under `test:///model`, with no built-in provider fallback.
 /// Returns a graph creation error if registry validation fails.
 pub fn providers(
-    factory: impl ProviderFactory + 'static,
+    factory: impl ProviderFactory<ClientOptions, Client = Client> + 'static,
 ) -> Result<crate::clients::ProviderRegistry, crate::GraphError> {
     crate::clients::ProviderRegistry::new()
-        .register("test", factory)
+        .with_llm_factory(Provider::External("test".into()), factory)
         .map_err(|source| crate::GraphError::AgentClient {
             operation: crate::AgentClientOperation::Create,
             source,
@@ -159,8 +159,10 @@ impl Default for ScriptedFactory {
     }
 }
 
-impl ProviderFactory for ScriptedFactory {
-    async fn llm(
+impl ProviderFactory<ClientOptions> for ScriptedFactory {
+    type Client = Client;
+
+    async fn create(
         &self,
         model_url: &ModelUrl,
         options: ClientOptions,

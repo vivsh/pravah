@@ -57,14 +57,16 @@ async fn control(loop_: AgentLoop<Question>, _ctx: Context) -> Result<AgentDecis
 
 struct OverrideFactory(ScriptedFactory);
 
-impl ProviderFactory for OverrideFactory {
-    async fn llm(
+impl ProviderFactory<ClientOptions> for OverrideFactory {
+    type Client = Client;
+
+    async fn create(
         &self,
         model: &ModelUrl,
         mut options: ClientOptions,
     ) -> Result<Client, ClientError> {
         options.temperature = Some(0.25);
-        self.0.llm(model, options).await
+        self.0.create(model, options).await
     }
 }
 

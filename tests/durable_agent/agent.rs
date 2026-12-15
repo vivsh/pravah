@@ -93,9 +93,7 @@ async fn controlled_budget_tool_round_survives_restore() -> Result<(), GraphErro
             mock_tool_call("two", "search", serde_json::json!({"query":"two"})),
         ])
         .then_output(serde_json::json!("answer"));
-    let context = || {
-        Context::default().with_providers(ProviderRegistry::with_builtin_factory(factory.clone()))
-    };
+    let context = || Context::default().with_providers(crate::builtin_llms(factory.clone()));
     let mut chat = controlled_builder().build(context())?;
     chat.submit("question")?;
     loop {
@@ -170,9 +168,7 @@ async fn prepared_history_is_bounded_and_reaches_client() -> Result<(), GraphErr
     for _ in 0..10 {
         factory = factory.then_output(serde_json::json!("answer"));
     }
-    let context = || {
-        Context::default().with_providers(ProviderRegistry::with_builtin_factory(factory.clone()))
-    };
+    let context = || Context::default().with_providers(crate::builtin_llms(factory.clone()));
     let definition = || builder().compactor(Summarize);
     let mut chat = definition().build(context())?;
     for i in 0..10 {

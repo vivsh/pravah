@@ -77,7 +77,7 @@ async fn invalid_retry_policies_fail_before_construction() -> Result<(), ClientE
                     RetryingFactory::new(base).with_config(config)
                 };
                 let error = factory
-                    .llm(&url, ClientOptions::default())
+                    .create(&url, ClientOptions::default())
                     .await
                     .err()
                     .expect("invalid configuration must fail");
@@ -101,7 +101,7 @@ async fn valid_retry_policies_execute() -> Result<(), ClientError> {
             .then_output(serde_json::json!(42));
         let factory = RetryingFactory::new(script.clone())
             .with_config(RetryConfig::new(2, Duration::from_micros(1)).with_backoff_factor(factor));
-        let client = factory.llm(&url, ClientOptions::default()).await?;
+        let client = factory.create(&url, ClientOptions::default()).await?;
         let response = client.execute(&[]).await?;
         assert!(
             matches!(response.output, crate::clients::ClientOutput::Output(value)
@@ -118,7 +118,7 @@ async fn zero_retries_preserve_first_failure() -> Result<(), ClientError> {
     let script = ScriptedFactory::new().then_err(ClientError::new(ErrorKind::Timeout, "failure"));
     let factory = RetryLayer::new(RetryConfig::new(0, Duration::ZERO)).layer(script.clone());
     let client = factory
-        .llm(
+        .create(
             &ModelUrl::parse("openai:///fixture")?,
             ClientOptions::default(),
         )

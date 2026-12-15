@@ -33,7 +33,7 @@ async fn flow_resolves_once_per_invocation_across_restore() -> Result<(), GraphE
             .then_output(serde_json::json!({"finding":"first"}))
             .then_output(serde_json::json!({"finding":"second"}));
         let registry = providers(script.clone())?
-            .register("alternate", script.clone())
+            .with_llm_factory(rath::Provider::External("alternate".into()), script.clone())
             .map_err(codec)?;
         let ctx = Context::default().with_providers(registry);
         let mut runtime = flow.restore(roundtrip(original.snapshot()?, cbor)?)?;

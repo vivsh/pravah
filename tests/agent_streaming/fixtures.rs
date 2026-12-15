@@ -46,7 +46,10 @@ struct Model {
 /// Installs one deterministic provider without network access or global fixture state.
 pub(super) fn context(mode: Mode, stats: Arc<Stats>) -> Result<Context, GraphError> {
     let providers = ProviderRegistry::new()
-        .register("test", Factory { mode, stats })
+        .with_llm_factory(
+            rath::Provider::External("test".into()),
+            Factory { mode, stats },
+        )
         .map_err(|source| GraphError::AgentClient {
             operation: pravah::AgentClientOperation::Create,
             source,
@@ -54,8 +57,10 @@ pub(super) fn context(mode: Mode, stats: Arc<Stats>) -> Result<Context, GraphErr
     Ok(Context::default().with_providers(providers))
 }
 
-impl ProviderFactory for Factory {
-    async fn llm(&self, url: &ModelUrl, options: ClientOptions) -> Result<Client, ClientError> {
+impl ProviderFactory<ClientOptions> for Factory {
+    type Client = Client;
+
+    async fn create(&self, url: &ModelUrl, options: ClientOptions) -> Result<Client, ClientError> {
         if matches!(self.mode, Mode::CreationFailure) {
             return Err(failure());
         }

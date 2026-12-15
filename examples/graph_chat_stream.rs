@@ -18,8 +18,14 @@ struct LocalModel {
     options: ClientOptions,
 }
 
-impl ProviderFactory for LocalFactory {
-    async fn llm(&self, model: &ModelUrl, options: ClientOptions) -> Result<Client, ClientError> {
+impl ProviderFactory<ClientOptions> for LocalFactory {
+    type Client = Client;
+
+    async fn create(
+        &self,
+        model: &ModelUrl,
+        options: ClientOptions,
+    ) -> Result<Client, ClientError> {
         Ok(Client::from_backend(LocalModel {
             model: model.clone(),
             options,
@@ -68,7 +74,8 @@ fn reply() -> ClientResponse {
 /// Shows progress separately from the typed, authoritative output stored in conversation history.
 #[tokio::main]
 async fn main() -> Result<(), ExampleError> {
-    let providers = ProviderRegistry::new().register("local", LocalFactory)?;
+    let providers = ProviderRegistry::new()
+        .with_llm_factory(Provider::External("local".into()), LocalFactory)?;
     let mut chat = Chat::builder::<String, String>()
         .model("local:///demo")
         .instructions("Give concise advice.")
