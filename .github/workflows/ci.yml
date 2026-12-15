@@ -21,7 +21,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: vivsh/rath-rs
-          ref: 4f29066f7a363c825b9fa8ca2a2aebd9a5532a63
+          ref: a6e0c701a9026a147c509db5cbfa107a7c018db3
           path: rath
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
