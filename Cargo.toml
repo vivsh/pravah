@@ -28,7 +28,6 @@ testing = []
 mcp = ["dep:percent-encoding", "dep:rmcp"]
 
 [dependencies]
-base64 = "0.22"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "process", "time"] }
 schemars = "1.0.4"
 serde = { version = "1", features = ["derive", "rc"] }

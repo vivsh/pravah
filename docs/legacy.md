@@ -327,7 +327,11 @@ messages.
 
 ```rust
 for msg in runtime.inspector().messages() {
-    println!("{:?}: {}", msg.role, msg.content);
+    for part in msg.parts() {
+        if let pravah::clients::MessagePart::Text(text) = part {
+            println!("{:?}: {text}", msg.role);
+        }
+    }
 }
 ```
 

@@ -103,7 +103,8 @@ impl LlmBackend for Model {
                 .rfind(|m| matches!(m.role, pravah::clients::Role::User))
                 .expect("current user");
             assert_eq!(
-                serde_json::from_str::<serde_json::Value>(&user.content).expect("typed input"),
+                serde_json::from_str::<serde_json::Value>(crate::message_fixture::text(user))
+                    .expect("typed input"),
                 serde_json::json!({"topic":"sky","weather":"clear-356"})
             );
             assert!(self.options.input_schema.is_none());
@@ -113,7 +114,7 @@ impl LlmBackend for Model {
                 .iter()
                 .rfind(|message| matches!(message.role, pravah::clients::Role::User));
             let content = current
-                .map(|message| message.content.as_str())
+                .map(crate::message_fixture::text)
                 .unwrap_or_default();
             assert_eq!(
                 serde_json::from_str::<serde_json::Value>(content).unwrap(),
@@ -127,7 +128,7 @@ impl LlmBackend for Model {
         }
         if messages
             .iter()
-            .any(|m| m.content.contains("consolidated memory"))
+            .any(|m| crate::message_fixture::text(m).contains("consolidated memory"))
         {
             self.stats.summaries_seen.fetch_add(1, Ordering::SeqCst);
         }

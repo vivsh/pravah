@@ -136,7 +136,10 @@ async fn finalized_settings_have_one_owner() -> Result<(), GraphError> {
             Context::default(),
         )
         .await?;
-    assert_eq!(config.message.content, "\"question\"");
+    assert_eq!(
+        crate::message_fixture::text(&config.message),
+        "\"question\""
+    );
     assert_eq!(config.model, "test:///replacement");
     assert_eq!(config.instructions, "Replacement.");
     assert_eq!(config.key.as_deref(), Some("thread"));

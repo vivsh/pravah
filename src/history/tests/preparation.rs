@@ -83,7 +83,7 @@ fn replacement_preserves_accounting_identity_and_session_isolation() {
     )
     .expect("valid replacement");
     assert!(matches!(messages[0].role, Role::System));
-    assert_eq!(messages[1].content, "retained");
+    assert_eq!(crate::message_fixture::text(&messages[1]), "retained");
     assert_eq!(history.entries().len(), 5);
     for (actual, expected) in history.entries().iter().skip(1).zip(retained) {
         assert_eq!(actual.id, expected.id);

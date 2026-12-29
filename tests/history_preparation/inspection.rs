@@ -18,7 +18,7 @@ impl Compactor for InspectMessages {
         let messages: Vec<_> = request.enum_messages(0).collect();
         assert_eq!(messages.len(), 2);
         assert_eq!(messages[0].1.key.as_deref(), Some("database:1"));
-        assert!(request.byte_size()? > messages[0].1.content.len());
+        assert!(request.byte_size()? > crate::message_fixture::text(messages[0].1).len());
         Ok(CompactionResult {
             evict_indices: (0..request.committed().len()).collect(),
             summary: Some("Extracted memory".into()),
@@ -60,7 +60,7 @@ async fn chat_compactor_observes_messages_before_replacement() -> Result<(), Gra
         text: "new question".into(),
     })
     .await?;
-    assert!(factory.calls()[0].1[0].content.contains("Extracted memory"));
+    assert!(crate::message_fixture::text(&factory.calls()[0].1[0]).contains("Extracted memory"));
     assert_eq!(chat.snapshot()?.history().entries().len(), 3);
     Ok(())
 }

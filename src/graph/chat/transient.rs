@@ -1,5 +1,6 @@
 //! Serializable schema contracts and transient turn data have separate lifetimes.
 use super::{ChatRequest, ChatTurnContext, GraphError, Value};
+use crate::clients::{Message, MessagePart, with_parts};
 use crate::graph::{McpResourceRef, from_value, to_value};
 use schemars::{JsonSchema, generate::SchemaSettings};
 use serde::{Deserialize, Serialize};
@@ -239,26 +240,56 @@ impl TurnData {
         Ok(Self::Fields(fields))
     }
 
-    pub(crate) fn render(&self, content: &str) -> Result<String, GraphError> {
-        let fields = match self {
-            Self::Reference(context) => return context.render(content),
-            Self::Fields(fields) => fields,
+    /// Enrich only the dispatch copy. A multipart prompt has no implicit
+    /// primary text when it contains several text parts or none at all.
+    pub(crate) fn render(&self, message: &Message) -> Result<Message, GraphError> {
+        let mut texts = message
+            .parts()
+            .iter()
+            .enumerate()
+            .filter_map(|(index, part)| match part {
+                MessagePart::Text(text) => Some((index, text.as_str())),
+                _ => None,
+            });
+        let (index, content) = match (texts.next(), texts.next()) {
+            (Some((index, text)), None) => (index, Some(text)),
+            _ => (message.parts().len(), None),
         };
-        let input: Value = serde_json::from_str(content)
-            .map_err(|_| GraphError::AgentRequestValidation("invalid JSON Chat input".into()))?;
-        let entries = input
-            .object_entries()
-            .ok_or_else(|| GraphError::AgentRequestValidation("expected Chat object".into()))?;
-        let extra = fields.object_entries().ok_or_else(|| {
-            GraphError::AgentRequestValidation("expected transient object".into())
-        })?;
-        let merged = Value::object(
-            entries
-                .chain(extra)
-                .map(|(key, value)| (key, value.clone())),
-        )
-        .map_err(|_| GraphError::AgentRequestValidation("duplicate Chat field".into()))?;
-        serde_json::to_string(&merged)
-            .map_err(|e| GraphError::AgentRequestValidation(e.to_string()))
+        let rendered = match self {
+            Self::Reference(context) => context.render(content)?,
+            Self::Fields(fields) => {
+                let text = content.ok_or_else(|| {
+                    GraphError::AgentRequestValidation(
+                        "typed Chat requires one JSON text part".into(),
+                    )
+                })?;
+                merge_fields(text, fields)?
+            }
+        };
+        let (before, rest) = message.parts().split_at(index);
+        let parts = before
+            .iter()
+            .cloned()
+            .chain(std::iter::once(MessagePart::text(rendered)))
+            .chain(rest.iter().skip(1).cloned());
+        Ok(with_parts(message, parts))
     }
+}
+
+fn merge_fields(content: &str, fields: &Value) -> Result<String, GraphError> {
+    let input: Value = serde_json::from_str(content)
+        .map_err(|_| GraphError::AgentRequestValidation("invalid JSON Chat input".into()))?;
+    let entries = input
+        .object_entries()
+        .ok_or_else(|| GraphError::AgentRequestValidation("expected Chat object".into()))?;
+    let extra = fields
+        .object_entries()
+        .ok_or_else(|| GraphError::AgentRequestValidation("expected transient object".into()))?;
+    let merged = Value::object(
+        entries
+            .chain(extra)
+            .map(|(key, value)| (key, value.clone())),
+    )
+    .map_err(|_| GraphError::AgentRequestValidation("duplicate Chat field".into()))?;
+    serde_json::to_string(&merged).map_err(|e| GraphError::AgentRequestValidation(e.to_string()))
 }

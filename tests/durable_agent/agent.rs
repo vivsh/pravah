@@ -130,12 +130,12 @@ fn assert_tool_results(snapshot: Snapshot) -> Result<(), GraphError> {
     assert!(
         results
             .iter()
-            .any(|entry| entry.message.content.contains("found one"))
+            .any(|entry| crate::message_fixture::text(&entry.message).contains("found one"))
     );
     assert!(
         results
             .iter()
-            .any(|entry| entry.message.content.contains("unavailable"))
+            .any(|entry| crate::message_fixture::text(&entry.message).contains("unavailable"))
     );
     Ok(())
 }
@@ -187,7 +187,7 @@ async fn prepared_history_is_bounded_and_reaches_client() -> Result<(), GraphErr
             .first()
             .ok_or_else(|| GraphError::Invalid("missing summary".into()))?;
         assert!(matches!(summary.role, Role::System));
-        assert!(summary.content.contains("retained memory"));
+        assert!(crate::message_fixture::text(summary).contains("retained memory"));
         assert_eq!(messages.len(), 2);
     }
     Ok(())

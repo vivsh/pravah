@@ -540,8 +540,29 @@ let message = Message::user("Describe this image.")
     .with_file("image/png", "diagram.png");
 ```
 
-File attachments are resolved against `Context::working_dir` before provider
-dispatch. Graph tool outputs are rendered as typed JSON results.
+For interleaved prompts, use `Message::from_parts` to specify the exact order.
+
+```rust
+use pravah::clients::{Message, MessagePart, Role};
+
+let message = Message::from_parts(Role::User, [
+    MessagePart::text("Compare these diagrams."),
+    MessagePart::url("image/png", previous_url),
+    MessagePart::text("Here is the revision."),
+    MessagePart::inline("image/png", revised_bytes),
+]);
+```
+
+Read `message.parts()` in prompt order. This replaces direct access to the
+old text and attachment fields. Attachment builders append after existing
+parts. To put an image before the question, pass the image part first.
+Supported media and URL types depend on the provider.
+
+Pravah resolves file paths against `Context::working_dir` during agent
+configuration, keeping their positions. A restored generation uses the saved
+bytes. Previously saved messages with separate text and attachments still
+load in their original provider order. Use updated workers and readers before
+writing new multipart conversations. Graph tool outputs remain typed JSON.
 
 ## Direct Client Usage
 

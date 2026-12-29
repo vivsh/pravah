@@ -397,9 +397,15 @@ fn render_current_user(
                 "Chat context requires a current user message".into(),
             )
         })?;
-    let mut user = user.clone();
-    user.message.content = context.render(&user.message.content)?;
-    Ok(Some((position, user)))
+    let dispatch = crate::HistoryEntry {
+        id: user.id,
+        position: user.position,
+        session_id: user.session_id.clone(),
+        agent_id: user.agent_id.clone(),
+        evicted: user.evicted,
+        message: context.render(&user.message)?,
+    };
+    Ok(Some((position, dispatch)))
 }
 
 /// Borrows generation inputs and separates completed exchanges from the protected current exchange.

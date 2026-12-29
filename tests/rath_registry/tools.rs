@@ -101,9 +101,13 @@ async fn injected_tools_and_budgets_restore_without_production_dispatch() -> Res
         .ok_or(TestError::Missing("conclusion request"))?;
     assert!(messages.iter().any(
         |m| matches!(&m.role, pravah::clients::Role::Tool {call_id} if call_id == "call-1")
-            && m.content.contains("evidence")
+            && crate::message_fixture::text(m).contains("evidence")
     ));
-    assert!(messages.iter().any(|m| m.content.contains("FINAL TURN")));
+    assert!(
+        messages
+            .iter()
+            .any(|m| crate::message_fixture::text(m).contains("FINAL TURN"))
+    );
     let snapshot = chat.snapshot()?;
     let before = serde_json::to_value(&snapshot)?;
     let restored = definition().restore::<()>(snapshot, Context::default())?;

@@ -3,7 +3,7 @@
 //! Run with --features testing. The small policy retains the first user request;
 //! a real application supplies its own summarizer or fact extractor.
 
-use pravah::clients::Role;
+use pravah::clients::{MessagePart, Role};
 use pravah::testing::ScriptedFactory;
 use pravah::{Chat, CompactionRequest, CompactionResult, Compactor, Context, GraphError};
 
@@ -37,7 +37,10 @@ impl Compactor for WorkingMemory {
                     .enum_messages(0)
                     .find(|(_, message)| matches!(message.role, Role::User))
                     .ok_or(MissingQuestion)?;
-                format!("Remember the user's initial request: {}", message.content)
+                let [MessagePart::Text(question)] = message.parts() else {
+                    return Err(MissingQuestion);
+                };
+                format!("Remember the user's initial request: {question}")
             }
         };
         println!("Working memory: {summary}");

@@ -114,7 +114,7 @@ fn assert_rebuilt_history(
     };
     assert!(matches!(summary.message.role, Role::System));
     assert_eq!(
-        summary.message.content,
+        crate::message_fixture::text(&summary.message),
         format!("<pravah_working_memory>\n{SUMMARY}\n</pravah_working_memory>")
     );
     assert_eq!(summary.message.key, None);

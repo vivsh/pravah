@@ -1,5 +1,5 @@
 use crate::Context;
-use crate::clients::{Attachment, ClientError, ErrorKind, Message, Provider, materialize_messages};
+use crate::clients::{ClientError, ErrorKind, Message, Provider, materialize_messages};
 
 /// ModelCogs diagnostics remain inspectable through Pravah's client namespace without a wrapper.
 #[test]
@@ -20,11 +20,27 @@ fn structured_error_metadata_and_causes_are_accessible() {
 /// Local attachment failures use structured validation errors before any provider call.
 #[tokio::test]
 async fn invalid_attachment_paths_are_validation_errors() {
-    let mut message = Message::user("question");
-    message.attachments.push(Attachment::File {
-        mime_type: "text/plain".into(),
-        path: "../outside-context.txt".into(),
-    });
+    let message = Message::user("question").with_file("text/plain", "../outside-context.txt");
     let result = materialize_messages(&[message], &Context::default()).await;
     assert!(matches!(result, Err(error) if error.kind() == ErrorKind::Validation));
+}
+
+/// Plain text and already resolved media reuse the owned buffers.
+#[tokio::test]
+async fn materialized_parts_keep_their_storage() -> Result<(), ClientError> {
+    let messages = vec![
+        Message::user("hello"),
+        Message::user("image").with_inline("image/png", b"data"),
+    ];
+    let locations = messages
+        .iter()
+        .map(|msg| msg.parts().as_ptr())
+        .collect::<Vec<_>>();
+    let result = crate::clients::materialize_owned_messages(messages, &Context::default()).await?;
+    assert!(
+        locations
+            .into_iter()
+            .eq(result.iter().map(|msg| msg.parts().as_ptr()))
+    );
+    Ok(())
 }

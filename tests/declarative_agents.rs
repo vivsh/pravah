@@ -1,5 +1,8 @@
 //! Declarative agents use the same typed graph and durable worker boundary as configured agents.
 
+#[path = "support/text.rs"]
+mod message_fixture;
+
 use pravah::testing::{ScriptedFactory, providers};
 use pravah::{Agent, Context, Flow, GraphError, Step, compile};
 use schemars::JsonSchema;
@@ -77,7 +80,7 @@ async fn typed_declaration_executes_after_restore() -> Result<(), GraphError> {
     let calls = script.calls();
     assert_eq!(calls.len(), 1);
     assert_eq!(
-        runtime.history().entries()[0].message.content,
+        crate::message_fixture::text(&runtime.history().entries()[0].message),
         "{\"topic\":\"durability\"}"
     );
     Ok(())

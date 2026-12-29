@@ -20,7 +20,7 @@ impl ChatTurnContext {
         nonblank(&self.memory).is_none() && nonblank(&self.environment).is_none()
     }
 
-    pub(crate) fn render(&self, content: &str) -> Result<String, GraphError> {
+    pub(crate) fn render(&self, content: Option<&str>) -> Result<String, GraphError> {
         #[derive(Serialize)]
         struct ReferenceData<'a> {
             #[serde(skip_serializing_if = "Option::is_none")]
@@ -30,14 +30,17 @@ impl ChatTurnContext {
         }
         #[derive(Serialize)]
         struct Dispatch<'a, T> {
-            input: T,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            input: Option<T>,
             reference_data: ReferenceData<'a>,
         }
         let reference_data = ReferenceData {
             memory: nonblank(&self.memory),
             environment: nonblank(&self.environment),
         };
-        match serde_json::from_str::<&RawValue>(content) {
+        // A standalone reference part has no input field. For one text part,
+        // embed valid JSON as-is and quote ordinary text.
+        match content.map(serde_json::from_str::<&RawValue>).transpose() {
             Ok(input) => serde_json::to_string(&Dispatch {
                 input,
                 reference_data,

@@ -5,10 +5,6 @@ use crate::graph::registry::HistoryChange;
 use crate::history::{HistoryEntry, ValidatedCompactionResult, prepare_compaction, summary_uuid};
 
 /// A complete validated change, discarded after the enclosing VM transition commits.
-#[expect(
-    clippy::large_enum_variant,
-    reason = "operation-local batches keep summary entries inline instead of allocating another box"
-)]
 pub(super) enum ValidatedHistoryChange {
     Append(Vec<HistoryEntry>),
     Compact {

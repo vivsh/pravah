@@ -22,7 +22,7 @@ fn dispatch_payload(messages: &[pravah::clients::Message]) -> Result<Value, Test
         .iter()
         .rfind(|msg| matches!(msg.role, Role::User))
         .ok_or(TestError::Missing("current user message"))?;
-    Ok(serde_json::from_str(&user.content)?)
+    Ok(serde_json::from_str(crate::message_fixture::text(user))?)
 }
 
 struct Trim;
@@ -52,7 +52,9 @@ impl Compactor for Trim {
             request.options().preamble.as_deref(),
             Some("Answer briefly.")
         );
-        let payload: Value = serde_json::from_str(&request.protected()[0].message.content)?;
+        let payload: Value = serde_json::from_str(crate::message_fixture::text(
+            &request.protected()[0].message,
+        ))?;
         assert!(payload["input"]["text"].is_string());
         assert!(payload["reference_data"]["memory"].is_string());
         assert!(payload["reference_data"]["environment"].is_string());
@@ -92,7 +94,7 @@ async fn two_turns_trim_history_without_saving_reference_data() -> Result<(), Te
             .rfind(|entry| matches!(entry.message.role, Role::User))
             .ok_or(TestError::Missing("saved user"))?;
         assert_eq!(
-            serde_json::from_str::<Value>(&user.message.content)?,
+            serde_json::from_str::<Value>(crate::message_fixture::text(&user.message))?,
             json!({"text": text})
         );
     }
@@ -234,7 +236,10 @@ async fn typed_suspended_turn_requires_resupply_before_redispatch() -> Result<()
     let saved = chat.snapshot()?;
     let original = &saved.history().entries()[0].message;
     assert_eq!(original.key.as_deref(), Some("id-1"));
-    assert_eq!(original.content, r#"{"text":"where?"}"#);
+    assert_eq!(
+        crate::message_fixture::text(original),
+        r#"{"text":"where?"}"#
+    );
     let mut restored = typed().restore::<u32>(copies(&saved)?[0].clone(), context(&factory)?)?;
     assert_eq!(restored.get()?, 7);
     restored.resume("result")?;
@@ -286,7 +291,9 @@ impl Compactor for CheckTrim {
             .input_schema
             .as_ref()
             .expect("schema enabled");
-        let current: Value = serde_json::from_str(&request.protected()[0].message.content)?;
+        let current: Value = serde_json::from_str(crate::message_fixture::text(
+            &request.protected()[0].message,
+        ))?;
         assert_eq!(request.options().preamble.as_deref(), Some(self.0));
         assert_eq!(schema["required"], json!(["text"]));
         assert_eq!(schema["properties"]["environment"]["type"], "string");
@@ -338,7 +345,7 @@ async fn typed_fields_reach_admission_but_never_history_or_store() -> Result<(),
         .filter(|e| matches!(e.message.role, Role::User))
     {
         assert_eq!(
-            serde_json::from_str::<Value>(&entry.message.content)?,
+            serde_json::from_str::<Value>(crate::message_fixture::text(&entry.message))?,
             json!({"text":"where?"})
         );
     }
@@ -748,7 +755,10 @@ async fn pending_generation_from_before_typed_context_resumes() -> Result<(), Te
         let entries = snapshot.history().entries();
         assert_eq!(entries.len(), 4);
         assert_eq!(entries[0].message.key.as_deref(), Some("req-22"));
-        assert_eq!(entries[2].message.content, r#""done""#);
+        assert_eq!(
+            crate::message_fixture::text(&entries[2].message),
+            r#""done""#
+        );
     }
     Ok(())
 }

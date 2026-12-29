@@ -50,7 +50,12 @@ async fn selected_tools_and_budgets_use_agent_execution() -> Result<(), TestErro
         .entries()
         .iter()
         .filter(|entry| matches!(entry.message.role, Role::Tool { .. }))
-        .map(|entry| (&entry.message.role, entry.message.content.as_str()))
+        .map(|entry| {
+            (
+                &entry.message.role,
+                crate::message_fixture::text(&entry.message),
+            )
+        })
         .collect();
     assert_eq!(results.len(), 2);
     assert!(results.iter().any(
@@ -87,7 +92,7 @@ async fn empty_selection_rejects_calls_without_execution() -> Result<(), TestErr
             .entries()
             .iter()
             .any(|entry| matches!(entry.message.role, Role::Tool { .. })
-                && entry.message.content.contains("unavailable"))
+                && crate::message_fixture::text(&entry.message).contains("unavailable"))
     );
     Ok(())
 }

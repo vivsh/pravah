@@ -1,5 +1,8 @@
 //! Deterministic streaming workers preserve the synchronous VM's completion boundary.
 
+#[path = "support/text.rs"]
+mod message_fixture;
+
 use pravah::clients::{LlmEvent, Provider};
 use pravah::{
     Agent, AgentExecutor, AgentRequest, Context, Flow, GraphError, Runtime, Step, compile,
@@ -96,7 +99,7 @@ fn complete(
                     .history()
                     .entries()
                     .last()
-                    .map(|e| e.message.content.as_str()),
+                    .map(|e| crate::message_fixture::text(&e.message)),
                 Some("\"authoritative answer\"")
             );
             return Ok(());

@@ -11,8 +11,8 @@ pub use modelcogs::embeddings::{
 };
 pub use modelcogs::llm::{
     Attachment, LlmBackend, LlmClient as Client, LlmEvent, LlmOptions as ClientOptions,
-    LlmOutput as ClientOutput, LlmResponse as ClientResponse, LlmStream, Message, ResponseFormat,
-    Role, ToolCall, ToolChoice, ToolDefinition,
+    LlmOutput as ClientOutput, LlmResponse as ClientResponse, LlmStream, Message, MessagePart,
+    ResponseFormat, Role, ToolCall, ToolChoice, ToolDefinition,
 };
 pub use modelcogs::registry::{BuiltinProviderFactory, ProviderFactory, ProviderRegistry};
 pub use modelcogs::{
@@ -20,5 +20,5 @@ pub use modelcogs::{
     ThinkingLevel, TokenUsage,
 };
 
-pub(crate) use attachments::{materialize_messages, materialize_owned_messages};
+pub(crate) use attachments::{materialize_messages, materialize_owned_messages, with_parts};
 pub(crate) use guidance::{conclusion_message, wrap_system_reminder};

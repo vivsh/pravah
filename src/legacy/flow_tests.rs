@@ -10,7 +10,7 @@ use super::nodes::{AgentInfo, ToolInfo};
 use super::{Flow, FlowError, FlowStep, Node};
 use crate::clients::{
     Attachment, Client, ClientError, ClientOptions, ClientOutput, ClientResponse, LlmBackend,
-    Message, ModelUrl, ProviderFactory, Role, ToolCall,
+    Message, MessagePart, ModelUrl, ProviderFactory, Role, ToolCall,
 };
 use crate::commons::{Agent, AgentConfig};
 use crate::context::Context;
@@ -231,12 +231,10 @@ impl Agent for MessageAgentInput {
     type Output = MessageAgentOutput;
 
     fn to_message(self, _ctx: &Context) -> Result<Message, FlowError> {
-        let mut message = Message::user(format!("Inspect this screenshot about {}", self.topic));
-        message.attachments.push(Attachment::Inline {
-            mime_type: "image/png".into(),
-            data: "aGVsbG8=".into(),
-        });
-        Ok(message)
+        Ok(
+            Message::user(format!("Inspect this screenshot about {}", self.topic))
+                .with_inline("image/png", b"hello"),
+        )
     }
 
     fn configure() -> AgentConfig {
@@ -434,7 +432,7 @@ async fn tool_flow_recovers_double_encoded_output_string() -> Result<(), crate::
     let parent_after_tool = &calls[2].1;
     assert!(parent_after_tool.iter().any(|message| {
         matches!(&message.role, Role::Tool { call_id } if call_id == "c1")
-            && message.content == r#"{"answer":"found"}"#
+            && crate::message_fixture::text(message) == r#"{"answer":"found"}"#
     }));
     Ok(())
 }
@@ -621,20 +619,15 @@ async fn agent_entry_uses_custom_to_message() -> Result<(), crate::GraphError> {
         .await
         .expect("entry step should run");
 
-    let entry = runtime
-        .inspector()
-        .history()
-        .entries()
-        .iter()
-        .find(|entry| entry.message.content == "Inspect this screenshot about rust")
-        .expect("custom user message should be recorded");
-
-    assert!(matches!(entry.message.role, Role::User));
-    assert!(matches!(
-        entry.message.attachments.as_slice(),
-        [Attachment::Inline { mime_type, data }]
-            if mime_type == "image/png" && data == "aGVsbG8="
-    ));
+    assert!(runtime.inspector().history().entries().iter().any(|entry| {
+        matches!(entry.message.role, Role::User)
+            && matches!(
+                entry.message.parts(),
+                [MessagePart::Text(prompt), MessagePart::Attachment(Attachment::Inline { mime_type, data })]
+                    if prompt == "Inspect this screenshot about rust"
+                        && mime_type == "image/png" && data == "aGVsbG8="
+            )
+    }));
     Ok(())
 }
 
@@ -773,7 +766,8 @@ fn maybe_inject_injects_on_final_turn_only() -> Result<(), ClientError> {
     );
     assert_eq!(msgs_first.len(), 2, "reminder should be a new message");
     assert_eq!(
-        msgs_first[0].content, "start",
+        crate::message_fixture::text(&msgs_first[0]),
+        "start",
         "original content must be preserved"
     );
     assert!(
@@ -781,8 +775,8 @@ fn maybe_inject_injects_on_final_turn_only() -> Result<(), ClientError> {
         "reminder should be a user message"
     );
     assert!(
-        msgs_first[1].content.contains("FINAL TURN")
-            || msgs_first[1].content.contains("TURN LIMIT"),
+        crate::message_fixture::text(&msgs_first[1]).contains("FINAL TURN")
+            || crate::message_fixture::text(&msgs_first[1]).contains("TURN LIMIT"),
         "reminder should signal final turn"
     );
 
@@ -799,7 +793,8 @@ fn maybe_inject_injects_on_final_turn_only() -> Result<(), ClientError> {
     );
     assert_eq!(msgs_early.len(), 1, "no injection when turns remain");
     assert_eq!(
-        msgs_early[0].content, "start",
+        crate::message_fixture::text(&msgs_early[0]),
+        "start",
         "content must be unmodified when no injection"
     );
     Ok(())
@@ -896,7 +891,8 @@ fn maybe_inject_preserves_tool_payloads() -> Result<(), ClientError> {
         "tool message must stay a tool result"
     );
     assert_eq!(
-        session_msgs[1].content, r#"{"result":"ok"}"#,
+        crate::message_fixture::text(&session_msgs[1]),
+        r#"{"result":"ok"}"#,
         "tool payload must be unchanged"
     );
     assert!(
@@ -904,7 +900,7 @@ fn maybe_inject_preserves_tool_payloads() -> Result<(), ClientError> {
         "reminder should be appended as a user message"
     );
     assert!(
-        session_msgs[2].content.contains("<system-reminder>"),
+        crate::message_fixture::text(&session_msgs[2]).contains("<system-reminder>"),
         "gemini reminders should keep XML wrapping"
     );
     Ok(())

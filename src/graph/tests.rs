@@ -2696,10 +2696,11 @@ async fn agent_control_recovers_from_hidden_tool_calls_and_forces_conclusion()
     let calls = factory.calls();
     assert!(calls[1].iter().any(|message| {
         matches!(message.role, Role::Tool { .. })
-            && message.content.contains("tool unavailable for this turn")
+            && crate::message_fixture::text(message).contains("tool unavailable for this turn")
     }));
     assert!(calls[1].iter().any(|message| {
-        matches!(message.role, Role::Tool { .. }) && message.content.contains("VALID")
+        matches!(message.role, Role::Tool { .. })
+            && crate::message_fixture::text(message).contains("VALID")
     }));
     Ok(())
 }
@@ -3026,13 +3027,9 @@ async fn agent_configuration_runs_once_across_snapshot_restore() -> Result<(), c
     let mut cbor = Vec::new();
     ciborium::into_writer(&snapshot, &mut cbor).expect("snapshot should encode as CBOR");
     assert!(json.contains("stable private memory"));
-    assert!(
-        !snapshot
-            .history()
-            .entries()
-            .iter()
-            .any(|entry| { entry.message.content.contains("stable private memory") })
-    );
+    assert!(!snapshot.history().entries().iter().any(|entry| {
+        crate::message_fixture::text(&entry.message).contains("stable private memory")
+    }));
 
     let snapshot =
         ciborium::from_reader(cbor.as_slice()).expect("snapshot should decode from CBOR");
@@ -3475,7 +3472,7 @@ async fn typed_edge_agent_tool_function_round_trips_through_same_vm()
         calls[1]
             .iter()
             .any(|message| matches!(message.role, Role::Tool { .. })
-                && message.content.contains("HI"))
+                && crate::message_fixture::text(message).contains("HI"))
     );
     Ok(())
 }
@@ -3649,7 +3646,9 @@ async fn typed_edge_agent_multiple_tool_calls_are_queued_on_single_vm_stack()
     let tool_messages = calls[1]
         .iter()
         .filter_map(|message| match &message.role {
-            Role::Tool { call_id } => Some((call_id.as_str(), message.content.as_str())),
+            Role::Tool { call_id } => {
+                Some((call_id.as_str(), crate::message_fixture::text(message)))
+            }
             _ => None,
         })
         .collect::<Vec<_>>();
@@ -3700,7 +3699,9 @@ async fn typed_edge_agent_same_tool_calls_run_in_deterministic_queue_order()
     let tool_messages = calls[1]
         .iter()
         .filter_map(|message| match &message.role {
-            Role::Tool { call_id } => Some((call_id.as_str(), message.content.as_str())),
+            Role::Tool { call_id } => {
+                Some((call_id.as_str(), crate::message_fixture::text(message)))
+            }
             _ => None,
         })
         .collect::<Vec<_>>();

@@ -1,3 +1,6 @@
+#[path = "support/text.rs"]
+mod message_fixture;
+
 use pravah::clients::{Message, Role};
 use pravah::testing::ScriptedFactory;
 use pravah::{
@@ -100,8 +103,11 @@ async fn replacement_reaches_client_and_bounds_history() -> Result<(), GraphErro
     let messages = &calls[1].1;
     assert_eq!(messages.len(), 2);
     assert!(matches!(messages[0].role, Role::System));
-    assert!(messages[0].content.contains("Prior conversation memory"));
-    assert_eq!(messages[1].content, "second question");
+    assert!(crate::message_fixture::text(&messages[0]).contains("Prior conversation memory"));
+    assert_eq!(
+        crate::message_fixture::text(&messages[1]),
+        "second question"
+    );
     assert_eq!(chat.snapshot()?.history().entries().len(), 3);
     Ok(())
 }

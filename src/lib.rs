@@ -1,3 +1,7 @@
+#[cfg(test)]
+#[path = "../tests/support/text.rs"]
+mod message_fixture;
+
 pub mod clients;
 mod commons;
 pub mod context;

@@ -105,9 +105,7 @@ fn summary_access_borrows_without_allocating() {
     let allocations = allocation_counter::measure(|| {
         let actual = request.summary();
         assert_eq!(actual, Some(text));
-        let expected = summary
-            .message
-            .content
+        let expected = crate::message_fixture::text(&summary.message)
             .get("<pravah_working_memory>\n".len()..)
             .and_then(|value| value.get(..text.len()));
         assert!(

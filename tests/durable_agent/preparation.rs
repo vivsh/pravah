@@ -1,5 +1,5 @@
 use super::*;
-use pravah::clients::Attachment;
+use pravah::clients::{Attachment, MessagePart, Role};
 use pravah::{Agent, AgentConfig, ChatRequest};
 
 /// Executes only configuration, stopping before the coalesced generation worker.
@@ -42,21 +42,19 @@ fn attachments(root: Agent<String>) -> Agent<String> {
     root.configure(configure_attachments)
 }
 async fn configure_attachments(path: String, _: Context) -> Result<AgentConfig, GraphError> {
-    let mut message = Message::user("attachments");
-    message.attachments = vec![
-        Attachment::Inline {
-            mime_type: "text/plain".into(),
-            data: "aW5saW5l".into(),
-        },
-        Attachment::Url {
-            mime_type: "image/png".into(),
-            url: "https://example.invalid/image.png".into(),
-        },
-        Attachment::File {
-            mime_type: "text/plain".into(),
-            path,
-        },
-    ];
+    let message = Message::from_parts(
+        Role::User,
+        [
+            MessagePart::text("attachments"),
+            MessagePart::inline("text/plain", b"inline"),
+            MessagePart::url("image/png", "https://example.invalid/image.png"),
+            MessagePart::Attachment(Attachment::File {
+                mime_type: "text/plain".into(),
+                path,
+            }),
+            MessagePart::text("end"),
+        ],
+    );
     Ok(AgentConfig::new("openai:///test", "test", message).key("conversation"))
 }
 
@@ -86,8 +84,13 @@ async fn file_materialization_survives_restore_without_rereading() -> Result<(),
     let message: Message =
         serde_json::from_value(wire["entries"][0]["message"].clone()).map_err(codec)?;
     assert_eq!(message.key.as_deref(), Some("attachment-key"));
-    assert!(
-        matches!(message.attachments.last(), Some(Attachment::Inline { data, .. }) if data == "b3JpZ2luYWw=")
-    );
+    assert!(matches!(message.parts(), [
+            MessagePart::Text(start),
+            MessagePart::Attachment(Attachment::Inline { data:first, .. }),
+            MessagePart::Attachment(Attachment::Url { url, .. }),
+            MessagePart::Attachment(Attachment::Inline { data, .. }),
+            MessagePart::Text(end),
+        ] if start=="attachments" && first=="aW5saW5l" && url=="https://example.invalid/image.png"
+            && data == "b3JpZ2luYWw=" && end=="end"));
     Ok(())
 }

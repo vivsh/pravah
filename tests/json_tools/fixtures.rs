@@ -157,7 +157,9 @@ pub(super) fn tool_outputs(snapshot: &Snapshot) -> Vec<Value> {
         .entries()
         .iter()
         .filter(|row| matches!(row.message.role, Role::Tool { .. }))
-        .map(|row| serde_json::from_str(&row.message.content).expect("tool JSON"))
+        .map(|row| {
+            serde_json::from_str(crate::message_fixture::text(&row.message)).expect("tool JSON")
+        })
         .collect()
 }
 

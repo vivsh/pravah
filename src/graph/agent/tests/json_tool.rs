@@ -43,7 +43,10 @@ fn json_string_output_is_exact() {
     })
     .expect("envelope");
     let rendered = render_json(&contract, output).expect("render");
-    assert_eq!(rendered.message.content, json.to_string());
+    assert_eq!(
+        crate::message_fixture::text(&rendered.message),
+        json.to_string()
+    );
     assert_eq!(serde_json::to_value(&rendered.value).expect("JSON"), json);
 }
 

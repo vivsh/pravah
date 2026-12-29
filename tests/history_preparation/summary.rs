@@ -95,7 +95,7 @@ async fn check_restored(snapshot: Snapshot) -> Result<(), GraphError> {
     assert_eq!(calls[0].1.len(), 2);
     assert!(matches!(calls[0].1[0].role, Role::System));
     assert_eq!(
-        calls[0].1[0].content,
+        crate::message_fixture::text(&calls[0].1[0]),
         format!("<pravah_working_memory>\n{MEMORY}\n</pravah_working_memory>")
     );
     assert_eq!(chat.snapshot()?.history().entries().len(), 3);

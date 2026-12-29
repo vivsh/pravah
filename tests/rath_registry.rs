@@ -1,3 +1,6 @@
+#[path = "support/text.rs"]
+mod message_fixture;
+
 use pravah::clients::{
     Client, ClientError, ClientOptions, Message, ModelUrl, ProviderFactory, ProviderRegistry,
 };

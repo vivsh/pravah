@@ -1,3 +1,6 @@
+#[path = "support/text.rs"]
+mod message_fixture;
+
 use pravah::testing::ScriptedFactory;
 use pravah::{Chat, ChatRequest, Context, GraphError};
 use schemars::JsonSchema;
@@ -45,7 +48,10 @@ async fn typed_keyed_restore() -> Result<(), TestError> {
     .await?;
     let snapshot = chat.snapshot()?;
     let entry = &snapshot.history().entries()[0];
-    assert_eq!(entry.message.content, r#"{"topic":"durability","depth":2}"#);
+    assert_eq!(
+        crate::message_fixture::text(&entry.message),
+        r#"{"topic":"durability","depth":2}"#
+    );
     assert_eq!(entry.message.key.as_deref(), Some("db:42"));
     let json = serde_json::from_slice(&serde_json::to_vec(&snapshot)?)?;
     let mut cbor = Vec::new();

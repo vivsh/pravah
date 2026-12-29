@@ -1,3 +1,6 @@
+#[path = "support/text.rs"]
+mod message_fixture;
+
 use pravah::clients::{Role, ToolCall};
 use pravah::testing::ScriptedFactory;
 use pravah::{AgentResponse, ChatRequest, ChatStep, GraphError, Snapshot};

@@ -79,7 +79,11 @@ async fn cloned_flow_uses_original_agent_callbacks() -> Result<(), GraphError> {
     let calls = script.calls();
     assert_eq!(calls.len(), 2);
     for ((_, messages), expected) in calls.into_iter().zip(["2", "3"]) {
-        assert!(messages.iter().any(|message| message.content == expected));
+        assert!(
+            messages
+                .iter()
+                .any(|message| crate::message_fixture::text(message) == expected)
+        );
     }
     Ok(())
 }

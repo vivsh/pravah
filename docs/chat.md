@@ -148,7 +148,8 @@ See [detached workers](agent_execution.md#transient-chat-fields).
 The earlier `.memory(text)` and `.environment(text)` options remain available
 on ordinary and function-defined chats. Keep using these with existing
 definitions. Do not mix them with typed transient fields or the input hint.
-When either section is nonblank, the current user message has this shape:
+When the user message has one text part and either section is nonblank,
+Pravah replaces just that text part for dispatch. Its JSON has this shape:
 
 ```json
 {
@@ -159,6 +160,10 @@ When either section is nonblank, the current user message has this shape:
   }
 }
 ```
+
+When a [multipart message](clients.md#attachments) has no text or more than
+one text part, Pravah preserves all parts and appends one final text part
+containing only `{"reference_data": {...}}`. It never joins text across images.
 
 Pravah preserves valid JSON under `input`. If a custom configure callback sends
 text that does not parse as JSON, Pravah encodes it as a JSON string. Blank

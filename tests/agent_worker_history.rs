@@ -1,5 +1,8 @@
 //! Keyed loading and partial acknowledgements at the isolated worker boundary.
 
+#[path = "support/text.rs"]
+mod message_fixture;
+
 use pravah::clients::Message;
 use pravah::testing::{CapturingHistoryStore, ScriptedFactory, providers};
 use pravah::{AgentResponse, Chat, Context, GraphError, HistoryEntry, HistoryStore};
@@ -106,9 +109,7 @@ async fn successful_stages_survive_failed_generation() -> Result<(), GraphError>
     assert_eq!(store.record_count(), 3);
     assert_eq!(snapshot.history().entries().len(), 2);
     assert!(
-        snapshot.history().entries()[0]
-            .message
-            .content
+        crate::message_fixture::text(&snapshot.history().entries()[0].message)
             .contains("prior exchange")
     );
     let encoded = serde_json::to_value(&snapshot).map_err(codec)?;

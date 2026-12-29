@@ -1,5 +1,8 @@
 //! Integration tests for agent tool-call dispatch.
 
+#[path = "support/text.rs"]
+mod message_fixture;
+
 use pravah::clients::{ClientError, ErrorKind, Role};
 use pravah::legacy::ToolOutput;
 use pravah::legacy::{
@@ -504,8 +507,8 @@ async fn test_malformed_tool_input_remains_recoverable() -> Result<(), pravah::G
         .iter()
         .find(|m| matches!(&m.role, Role::Tool { call_id } if call_id == "tc1"))
         .expect("recoverable tool error should be sent back to model");
-    assert!(tool_error.content.contains(r#""error_kind":"TypeError""#));
-    assert!(tool_error.content.contains(r#""recoverable":true"#));
+    assert!(crate::message_fixture::text(tool_error).contains(r#""error_kind":"TypeError""#));
+    assert!(crate::message_fixture::text(tool_error).contains(r#""recoverable":true"#));
     Ok(())
 }
 

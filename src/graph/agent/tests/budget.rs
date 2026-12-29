@@ -477,23 +477,24 @@ fn assert_budgeted_requests(factory: &RecordedFactory) {
     let messages = factory.messages();
     let unavailable = messages[1]
         .iter()
-        .filter(|message| message.content.contains("tool unavailable for this turn"))
+        .filter(|message| {
+            crate::message_fixture::text(message).contains("tool unavailable for this turn")
+        })
         .count();
     assert_eq!(unavailable, 2);
     assert!(messages[1].iter().any(|message| {
-        matches!(message.role, Role::User) && message.content.contains("FINAL TURN")
+        matches!(message.role, Role::User)
+            && crate::message_fixture::text(message).contains("FINAL TURN")
     }));
     let guidance = messages[1]
         .iter()
         .position(|message| {
-            message
-                .content
-                .contains("Use the evidence already collected")
+            crate::message_fixture::text(message).contains("Use the evidence already collected")
         })
         .unwrap();
     let reminder = messages[1]
         .iter()
-        .position(|message| message.content.contains("FINAL TURN"))
+        .position(|message| crate::message_fixture::text(message).contains("FINAL TURN"))
         .unwrap();
     assert!(guidance < reminder);
 }
@@ -559,7 +560,7 @@ async fn tool_only_budget_leaves_model_turns_unrestricted() -> Result<(), crate:
     assert!(
         factory.messages()[1]
             .iter()
-            .all(|message| !message.content.contains("FINAL TURN"))
+            .all(|message| !crate::message_fixture::text(message).contains("FINAL TURN"))
     );
     Ok(())
 }
@@ -582,7 +583,7 @@ async fn last_budgeted_turn_may_complete_naturally() -> Result<(), crate::GraphE
     assert!(
         factory.messages()[0]
             .iter()
-            .all(|message| !message.content.contains("FINAL TURN"))
+            .all(|message| !crate::message_fixture::text(message).contains("FINAL TURN"))
     );
     Ok(())
 }
@@ -618,7 +619,7 @@ async fn budget_conclusion_preserves_normalized_structured_output() -> Result<()
     assert!(
         factory.messages()[1]
             .iter()
-            .any(|message| message.content.contains("FINAL TURN"))
+            .any(|message| crate::message_fixture::text(message).contains("FINAL TURN"))
     );
     Ok(())
 }
@@ -825,7 +826,9 @@ async fn history_failure_leaves_budget_admission_retryable() -> Result<(), crate
     assert_eq!(output.text, "retried");
     let unavailable = factory.messages()[1]
         .iter()
-        .filter(|message| message.content.contains("tool unavailable for this turn"))
+        .filter(|message| {
+            crate::message_fixture::text(message).contains("tool unavailable for this turn")
+        })
         .count();
     assert_eq!(unavailable, 1);
     Ok(())

@@ -21,7 +21,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: vivsh/modelcogs
-          ref: 37de97d5abddb5ea9d219dde2bb03bdbcad41e89
+          ref: 766978b122222507052d5a7a5e17e092b370c3f5
           path: modelcogs
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable

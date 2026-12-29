@@ -10,7 +10,11 @@ let bytes = history.byte_size(session_id)?;
 let turns = history.turn_count(session_id);
 
 for (index, message) in history.enum_messages(session_id, 6) {
-    println!("{index}: {:?}: {}", message.key, message.content);
+    for part in message.parts() {
+        if let pravah::clients::MessagePart::Text(text) = part {
+            println!("{index}: {:?}: {text}", message.key);
+        }
+    }
 }
 ```
 

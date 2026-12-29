@@ -1,5 +1,8 @@
 //! Deterministic first migration slice: delivery, restoration and Chat parity.
 
+#[path = "support/text.rs"]
+mod message_fixture;
+
 #[path = "support/registry.rs"]
 mod registry;
 use registry::builtin_llms;

@@ -100,8 +100,7 @@ impl Compactor for ObserveTools {
             assert_eq!(request.options().tools.len(), 1);
             assert_eq!(request.protected().len(), 1);
             assert!(
-                request.framework_messages()[0]
-                    .content
+                crate::message_fixture::text(&request.framework_messages()[0])
                     .contains("look up evidence")
             );
         } else {
@@ -117,8 +116,7 @@ impl Compactor for ObserveTools {
             ));
             assert_eq!(request.framework_messages().len(), 2);
             assert!(
-                request.framework_messages()[0]
-                    .content
+                crate::message_fixture::text(&request.framework_messages()[0])
                     .contains("finish using evidence")
             );
             assert!(matches!(request.framework_messages()[1].role, Role::User));
@@ -184,7 +182,7 @@ async fn request_view_matches_tool_loop_and_conclusion() -> Result<(), GraphErro
     assert_eq!(calls[1].1.len(), 6);
     assert!(matches!(calls[1].1[2].role, Role::Tool { .. }));
     assert!(matches!(calls[1].1[3].role, Role::Tool { .. }));
-    assert!(calls[1].1[4].content.contains("finish using evidence"));
+    assert!(crate::message_fixture::text(&calls[1].1[4]).contains("finish using evidence"));
     Ok(())
 }
 

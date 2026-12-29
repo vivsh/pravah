@@ -134,7 +134,8 @@ async fn restore_uses_fresh_context_for_preparation() -> Result<(), TestError> {
         assert_eq!(fresh.calls.load(Ordering::SeqCst), 1);
         assert!(client.calls().iter().any(|(_, messages)| {
             messages.iter().any(|message| {
-                matches!(message.role, Role::System) && message.content.contains(fresh.text)
+                matches!(message.role, Role::System)
+                    && crate::message_fixture::text(message).contains(fresh.text)
             })
         }));
     }

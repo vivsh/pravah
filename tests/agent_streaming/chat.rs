@@ -46,7 +46,7 @@ async fn function_defined_chat_keeps_controller_and_configuration() -> Result<()
     assert_eq!(turn.output, "authoritative answer");
     assert_eq!(progress, 2);
     assert_eq!(
-        chat.snapshot()?.history().entries()[0].message.content,
+        crate::message_fixture::text(&chat.snapshot()?.history().entries()[0].message),
         "question"
     );
     assert_eq!(stats.starts.load(Ordering::SeqCst), 1);
@@ -79,7 +79,10 @@ async fn keyed_stream_then_ordinary_turn_preserves_state() -> Result<(), GraphEr
     let entries = snapshot.history().entries();
     assert_eq!(entries[0].message.key.as_deref(), Some("message-42"));
     assert!(entries[1].message.key.is_none());
-    assert_eq!(entries[1].message.content, "\"authoritative answer\"");
+    assert_eq!(
+        crate::message_fixture::text(&entries[1].message),
+        "\"authoritative answer\""
+    );
     assert_eq!(
         snapshot.history().last_usage().and_then(|u| u.total()),
         Some(13)

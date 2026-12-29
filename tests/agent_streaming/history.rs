@@ -165,7 +165,7 @@ async fn compaction_failure_prevents_generation() -> Result<(), GraphError> {
     let snapshot = chat.snapshot()?;
     assert_eq!(snapshot.history().entries().len(), 1);
     assert_eq!(
-        snapshot.history().entries()[0].message.content,
+        crate::message_fixture::text(&snapshot.history().entries()[0].message),
         "\"question\""
     );
     Ok(())

@@ -29,7 +29,7 @@ async fn string_rendering_is_json() -> Result<(), TestError> {
         .build(Context::default().with_providers(pravah::testing::providers(factory)?))?;
     chat.send("hello\nworld").await?;
     assert_eq!(
-        chat.snapshot()?.history().entries()[0].message.content,
+        crate::message_fixture::text(&chat.snapshot()?.history().entries()[0].message),
         r#""hello\nworld""#
     );
     Ok(())

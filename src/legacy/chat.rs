@@ -9,8 +9,8 @@ use uuid::Uuid;
 
 use super::memory::{DynMemoryFactory, MemoryFactory, MemoryQuery, NoopMemoryFactory};
 use crate::clients::{
-    Client, ClientError, ClientOptions, ClientOutput, Message, ResponseFormat, Role, TokenUsage,
-    materialize_messages,
+    Client, ClientError, ClientOptions, ClientOutput, Message, MessagePart, ResponseFormat, Role,
+    TokenUsage, materialize_messages,
 };
 use crate::context::Context;
 use crate::history::{
@@ -501,7 +501,8 @@ impl<Output: ChatType> Chat<String, Output> {
     /// Sends an explicit user [`Message`] and returns the assistant reply.
     ///
     /// Fails with [`ChatError::NonUserMessage`] if `msg.role` is not [`Role::User`].
-    /// File attachments are resolved via `ctx` before dispatch.
+    /// File attachments are resolved via `ctx` before dispatch. The memory query
+    /// joins text parts in order without separators. Dispatch keeps the complete message.
     pub async fn send_message(
         &mut self,
         ctx: Context,
@@ -510,7 +511,15 @@ impl<Output: ChatType> Chat<String, Output> {
         if !matches!(msg.role, Role::User) {
             return Err(ChatError::NonUserMessage);
         }
-        let input_value = Value::String(msg.content.clone());
+        let text = msg
+            .parts()
+            .iter()
+            .filter_map(|part| match part {
+                MessagePart::Text(text) => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        let input_value = Value::String(text);
         let env = self.retrieve_memory(&ctx, &input_value).await?;
         let turn = self.dispatch(&ctx, &msg, env).await?;
         let reply = build_reply(&turn.reply_content, turn.usage);

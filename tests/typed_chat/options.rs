@@ -91,11 +91,12 @@ impl pravah::Compactor for VerifyOptions {
         let user = &request.protected()[0].message;
         if explicit {
             assert_eq!(
-                serde_json::from_str::<serde_json::Value>(&user.content).unwrap(),
+                serde_json::from_str::<serde_json::Value>(crate::message_fixture::text(user))
+                    .unwrap(),
                 serde_json::json!({"input":"question", "reference_data":{"memory":"override-memory"}})
             );
         } else {
-            assert_eq!(user.content, "question");
+            assert_eq!(crate::message_fixture::text(user), "question");
         }
         assert_eq!(request.options().tools.len(), usize::from(explicit));
         Ok(pravah::CompactionResult::default())

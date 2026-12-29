@@ -4,7 +4,7 @@
 
 mod support;
 
-use pravah::clients::{Role, ToolCall, ToolDefinition};
+use pravah::clients::{MessagePart, Role, ToolCall, ToolDefinition};
 use pravah::deps::Deps;
 use pravah::testing::{ScriptedFactory, providers};
 use pravah::tools::ToolError;
@@ -90,8 +90,10 @@ async fn main() -> Result<(), ExampleError> {
         chat.send("Find staff 42 and their visits").await?.output
     );
     for entry in chat.snapshot()?.history().entries() {
-        if matches!(entry.message.role, Role::Tool { .. }) {
-            println!("{}", entry.message.content);
+        if matches!(entry.message.role, Role::Tool { .. })
+            && let [MessagePart::Text(result)] = entry.message.parts()
+        {
+            println!("{result}");
         }
     }
     Ok(())

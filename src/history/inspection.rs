@@ -1,7 +1,7 @@
 use std::io::{self, Write};
 
 use super::HistoryEntry;
-use crate::clients::{Message, Role};
+use crate::clients::{Message, MessagePart, Role};
 
 pub(crate) const SUMMARY_AGENT_ID: &str = "__summary__";
 pub(super) const SUMMARY_PREFIX: &str = "<pravah_working_memory>\n";
@@ -16,9 +16,10 @@ pub(super) fn summary_text(entry: &HistoryEntry) -> Option<&str> {
     if !is_summary(entry) || !matches!(entry.message.role, Role::System) {
         return None;
     }
-    entry
-        .message
-        .content
+    let [MessagePart::Text(content)] = entry.message.parts() else {
+        return None;
+    };
+    content
         .strip_prefix(SUMMARY_PREFIX)?
         .strip_suffix(SUMMARY_SUFFIX)
         .filter(|text| !text.trim().is_empty())

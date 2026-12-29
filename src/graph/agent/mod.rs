@@ -446,6 +446,6 @@ mod tests {
         let result = decode_handler_tool_result::<MarkerLikeOutput>(envelope)
             .expect("marker-shaped output should decode");
 
-        assert!(result.message.content.contains("legitimate"));
+        assert!(crate::message_fixture::text(&result.message).contains("legitimate"));
     }
 }
