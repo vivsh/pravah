@@ -55,6 +55,64 @@ impl Runtime {
         }
     }
 
+    /// The root node owns the compiled validator for all invocations of this Chat.
+    pub(crate) fn chat_transient_validator(
+        &self,
+        boundaries: &[NodeId; 2],
+    ) -> Result<&jsonschema::Validator, GraphError> {
+        let node = self.chat_agent_node(boundaries)?;
+        let compiled = self
+            .callables
+            .get(self.frame(0)?.graph_index)
+            .and_then(|g| g.nodes.get(node.id.0));
+        match compiled.map(|node| &node.kind) {
+            Some(CompiledNodeKind::Continuation {
+                transient_validator: Some(validator),
+                ..
+            }) => Ok(validator),
+            _ => Err(GraphError::ChatRequestValidation {
+                reason: "no transient type declared".into(),
+            }),
+        }
+    }
+
+    /// The bootstrap edge is also the goto target on subsequent turns. A newly
+    /// resumed response edge can be newer until the goto has run.
+    pub(crate) fn active_chat_input(
+        &self,
+        boundaries: &[NodeId; 2],
+    ) -> Result<Option<&Value>, GraphError> {
+        if self.chat_ready(boundaries) {
+            return Ok(None);
+        }
+        let frame = self.frame(0)?;
+        let agent = self.chat_agent_node(boundaries)?;
+        if let Some(Some(checkpoint)) = frame.checkpoints.get(agent.id.0) {
+            return checkpoint_input(checkpoint);
+        }
+        let graph = &self
+            .callables
+            .get(frame.graph_index)
+            .ok_or_else(|| GraphError::SnapshotValidation("missing Chat root".into()))?
+            .graph;
+        let last_invocation = frame
+            .node_epochs
+            .get(agent.id.0)
+            .ok_or(GraphError::MissingNode(agent.id))?;
+        Ok(boundaries
+            .iter()
+            .filter_map(|id| {
+                let edge = graph.node(*id)?.outputs.first()?;
+                Some((
+                    frame.edge_epochs.get(edge.0)?,
+                    frame.values.get(edge.0)?.as_ref()?,
+                ))
+            })
+            .filter(|(epoch, _)| *epoch > last_invocation)
+            .max_by_key(|(epoch, _)| *epoch)
+            .map(|(_, input)| input))
+    }
+
     /// Checks present boundary values and active invocation input without advancing execution.
     pub(crate) fn validate_chat_inputs(
         &self,
@@ -83,6 +141,19 @@ impl Runtime {
             && let Some(input) = checkpoint_input(checkpoint)?
         {
             validate(input)?;
+            if crate::graph::chat::transient_schema(self.chat_agent_payload(boundaries)?).is_some()
+            {
+                let active = agent
+                    .inputs
+                    .first()
+                    .and_then(|edge| frame.values.get(edge.0))
+                    .and_then(Option::as_ref);
+                if active != Some(input) {
+                    return Err(GraphError::SnapshotValidation(
+                        "Chat checkpoint differs from the active submission".into(),
+                    ));
+                }
+            }
         }
         Ok(())
     }

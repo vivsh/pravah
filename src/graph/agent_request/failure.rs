@@ -11,9 +11,10 @@ impl AgentError {
     pub fn from_execution_error(error: &GraphError) -> Result<Self, ValueError> {
         match error {
             GraphError::AgentClient { operation, source } => {
+                // Keep the existing portable failure keys for persisted completions and callers.
                 let details = Value::object([
                     ("operation", Value::from(operation.to_string())),
-                    ("rath", rath_details(source)?),
+                    ("rath", client_details(source)?),
                 ])?;
                 Ok(Self::new("rath", source.message()).with_details(details))
             }
@@ -30,8 +31,8 @@ impl AgentError {
     }
 }
 
-/// Preserves every public Rath diagnostic field and its normalized cause chain.
-fn rath_details(error: &ClientError) -> Result<Value, ValueError> {
+/// Preserves the portable client diagnostics and their normalized cause chain.
+fn client_details(error: &ClientError) -> Result<Value, ValueError> {
     let body = match error.response_body() {
         Some(body) => Value::object([
             ("complete", Value::from(body.is_complete())),
@@ -41,7 +42,7 @@ fn rath_details(error: &ClientError) -> Result<Value, ValueError> {
     };
     let cause = error
         .source()
-        .map(rath_details)
+        .map(client_details)
         .transpose()?
         .unwrap_or(Value::NULL);
     Value::object([
@@ -72,6 +73,8 @@ fn kind_name(kind: ErrorKind) -> &'static str {
         ErrorKind::InvalidResponse => "invalid_response",
         ErrorKind::OutputLimitReached => "output_limit_reached",
         ErrorKind::TokenCounting => "token_counting",
+        ErrorKind::AcceptanceUnknown => "acceptance_unknown",
+        ErrorKind::ScriptMismatch => "script_mismatch",
         _ => "other",
     }
 }

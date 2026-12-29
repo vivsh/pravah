@@ -122,10 +122,14 @@ impl LlmBackend for CapturingClient {
         &self.client_options
     }
 
-    async fn execute(&self, _messages: &[Message]) -> Result<ClientResponse, ClientError> {
+    async fn execute(
+        &self,
+        _messages: &[Message],
+        _headers: &http::HeaderMap,
+    ) -> Result<ClientResponse, ClientError> {
         let response = match &self.mode {
             ResponseMode::Output(value) => {
-                ClientResponse::new(self.provider(), ClientOutput::Output(value.clone()))
+                ClientResponse::new(self.provider(), ClientOutput::Json(value.clone()))
             }
         };
         Ok(response)
@@ -668,7 +672,7 @@ async fn schema_and_tools_dispatch_with_tools_includes_lookup() -> Result<(), cr
     Ok(())
 }
 
-/// Conclusion guidance preserves provider formatting without naming Rath's internal tool.
+/// Conclusion guidance preserves provider formatting without naming ModelCogs's internal tool.
 #[test]
 fn default_turn_budget_message_is_provider_specific() {
     for provider in [
@@ -721,8 +725,8 @@ fn maybe_inject_injects_on_final_turn_only() -> Result<(), ClientError> {
     let entry_id = interner.intern("test_agent::final_answer");
 
     let tool_def = crate::tools::ToolDefinition::new(
-        "final_answer".into(),
-        "submit".into(),
+        "final_answer",
+        "submit",
         serde_json::json!({"type": "object"}),
     );
     let mut tool_lookup = HashMap::new();
@@ -817,8 +821,8 @@ fn maybe_inject_preserves_tool_payloads() -> Result<(), ClientError> {
     let entry_id = interner.intern("test_agent::final_answer");
 
     let tool_def = crate::tools::ToolDefinition::new(
-        "final_answer".into(),
-        "submit".into(),
+        "final_answer",
+        "submit",
         serde_json::json!({"type": "object"}),
     );
     let mut tool_lookup = HashMap::new();

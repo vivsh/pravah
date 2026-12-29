@@ -17,12 +17,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: pravah
-      - name: Check out Rath 0.4.0
+      - name: Check out ModelCogs
         uses: actions/checkout@v4
         with:
-          repository: vivsh/rath-rs
-          ref: a6e0c701a9026a147c509db5cbfa107a7c018db3
-          path: rath
+          repository: vivsh/modelcogs
+          ref: 37de97d5abddb5ea9d219dde2bb03bdbcad41e89
+          path: modelcogs
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -52,5 +52,5 @@ jobs:
           cargo run --quiet -p pravah --example graph_agent_control --features testing
           cargo run --quiet -p pravah --example graph_diagram
           cargo run --quiet -p pravah --example graph_chat_builder --features testing
-      - name: Verify the Pravah package against the pinned Rath checkout
-        run: cargo package -p pravah --config 'patch.crates-io.rath-rs.path="../rath"'
+      - name: Verify the Pravah package against the pinned ModelCogs checkout
+        run: cargo package -p pravah --config 'patch.crates-io.modelcogs.path="../modelcogs"'

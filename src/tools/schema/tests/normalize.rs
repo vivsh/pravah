@@ -1,7 +1,7 @@
 use super::sanitize_strict;
 use serde_json::json;
 
-/// Canonical nested tool schemas stay unchanged when Rath's helper becomes private.
+/// Canonical nested tool schemas stay unchanged when ModelCogs's helper becomes private.
 #[test]
 fn canonical_schema_preserves_authored_shape() -> Result<(), String> {
     let schema = json!({

@@ -10,7 +10,7 @@ pub(crate) fn wrap_system_reminder(provider: &Provider, text: &str) -> String {
     }
 }
 
-/// Requests final structured output; Rath alone owns synthetic output-tool handling.
+/// Requests final structured output; ModelCogs alone owns synthetic output-tool handling.
 pub(crate) fn conclusion_message(provider: &Provider) -> String {
     match provider {
         Provider::Anthropic | Provider::Gemini => {

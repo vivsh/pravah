@@ -7,6 +7,7 @@ mod restore;
 mod schema;
 pub(super) use restore::validate_input as validate_restored_json_input;
 pub(crate) use restore::{validate_json_outcome, validate_json_snapshot};
+pub(crate) use schema::compile_local;
 
 /// Binds authored JSON declarations to the validators shared by codecs and workers.
 pub(super) struct JsonToolContract {
@@ -59,11 +60,8 @@ impl JsonToolContract {
         let output = definition.get("output_schema").ok_or_else(invalid)?;
         let input = serde_json::to_value(input).map_err(|_| invalid())?;
         let output = serde_json::to_value(output).map_err(|_| invalid())?;
-        Self::new(
-            ToolDefinition::new(name.into(), description.into(), input),
-            Some(output),
-        )
-        .map_err(GraphError::GraphValidation)
+        Self::new(ToolDefinition::new(name, description, input), Some(output))
+            .map_err(GraphError::GraphValidation)
     }
 
     /// Compiles one immutable contract before any graph insertion or handler execution.
@@ -261,8 +259,7 @@ pub(super) fn validate_runtime_contracts(
     let has_json = runtimes
         .iter()
         .any(|runtime| runtime.json_contract.is_some());
-    let json_version =
-        payload.get("version").and_then(Value::as_u64) == Some(u64::from(JSON_PAYLOAD_VERSION));
+    let json_version = has_json_tools(payload);
     if !has_json && !json_version {
         return Ok(());
     }
@@ -310,8 +307,7 @@ pub(crate) fn validate_json_children(
         return Ok(());
     }
     let has_json = children.iter().any(|child| child_contract(child).is_some());
-    let json_version =
-        payload.get("version").and_then(Value::as_u64) == Some(u64::from(JSON_PAYLOAD_VERSION));
+    let json_version = has_json_tools(payload);
     if !has_json && !json_version {
         return Ok(());
     }

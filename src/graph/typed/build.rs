@@ -499,12 +499,16 @@ pub(super) fn add_agent_node<I, O>(
     state: Arc<Mutex<TypedBuildState>>,
     input_edge: EdgeId,
     agent: Agent<O>,
+    contract: Option<crate::graph::chat::ChatInputContract>,
 ) -> TypedEdge<O>
 where
     I: 'static + Serialize + DeserializeOwned + JsonSchema + Send + Sync,
     O: 'static + Serialize + DeserializeOwned + JsonSchema + Send + Sync,
 {
     let mut build = build_agent::<I, O>(agent);
+    if let Some(contract) = contract {
+        build.payload.set_chat_input(contract);
+    }
     let output = with_state(&state, |guard| {
         if !build.errors.is_empty() {
             guard.errors.extend(build.errors.clone());

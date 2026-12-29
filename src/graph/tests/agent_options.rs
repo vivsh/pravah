@@ -1,7 +1,7 @@
 use super::*;
 use crate::clients::{CacheControl, ResponseFormat, ThinkingLevel, ToolChoice};
 
-/// Direct option decoding preserves all supported Rath fields without applying provider defaults.
+/// Direct option decoding preserves all supported ModelCogs fields without applying provider defaults.
 #[test]
 fn normalized_options_preserve_every_field() -> Result<(), crate::graph::GraphError> {
     let wire = serde_json::json!({

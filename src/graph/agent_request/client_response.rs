@@ -1,11 +1,11 @@
-//! Lossless serialization of normalized Rath output and diagnostics metadata.
+//! Serialization of ModelCogs output in Pravah's existing durable response format.
 
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
 
 use crate::clients::{ClientOutput, ClientResponse, Provider, TokenUsage, ToolCall};
 
-/// Encodes a normalized response without an HTTP or RathRequest envelope.
+/// Encodes a normalized response in Pravah's worker protocol.
 pub(crate) fn serialize_value(
     response: &ClientResponse,
 ) -> Result<crate::graph::Value, crate::graph::GraphError> {
@@ -34,12 +34,19 @@ struct ResponseRef<'a> {
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum OutputRef<'a> {
     Output {
-        value: &'a Value,
+        value: OutputValueRef<'a>,
     },
     ToolCalls {
         text: &'a Option<String>,
         calls: &'a [ToolCall],
     },
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum OutputValueRef<'a> {
+    Json(&'a Value),
+    Text(&'a str),
 }
 
 #[derive(Deserialize)]
@@ -70,7 +77,12 @@ pub(crate) fn serialize<S: Serializer>(
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
     let output = match &response.output {
-        ClientOutput::Output(value) => OutputRef::Output { value },
+        ClientOutput::Json(value) => OutputRef::Output {
+            value: OutputValueRef::Json(value),
+        },
+        ClientOutput::Text(value) => OutputRef::Output {
+            value: OutputValueRef::Text(value),
+        },
         ClientOutput::ToolCalls { text, calls } => OutputRef::ToolCalls { text, calls },
     };
     ResponseRef {
@@ -87,7 +99,7 @@ impl Response<Value> {
     /// Restores every normalized field without converting tool calls to plain text.
     pub(crate) fn into_response(self) -> ClientResponse {
         let output = match self.output {
-            Output::Output { value } => ClientOutput::Output(value),
+            Output::Output { value } => ClientOutput::Json(value),
             Output::ToolCalls { text, calls } => ClientOutput::ToolCalls { text, calls },
         };
         ClientResponse::new(self.provider, output)

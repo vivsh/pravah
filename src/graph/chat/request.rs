@@ -3,17 +3,78 @@ use crate::graph::agent::validate_tool_names;
 use crate::graph::{GraphError, McpResourceRef, Value, ValueError, from_value};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
+
+/// Reference data supplied by the caller for the current Chat turn.
+/// Supply the same values after restoring an unfinished turn to reproduce its prompt.
+#[derive(Default, Clone, PartialEq, Eq)]
+pub struct ChatTurnContext {
+    /// Relevant recollections for this turn.
+    pub memory: Option<String>,
+    /// Current facts such as time, location, or conditions.
+    pub environment: Option<String>,
+}
+
+impl ChatTurnContext {
+    pub(crate) fn is_empty(&self) -> bool {
+        nonblank(&self.memory).is_none() && nonblank(&self.environment).is_none()
+    }
+
+    pub(crate) fn render(&self, content: &str) -> Result<String, GraphError> {
+        #[derive(Serialize)]
+        struct ReferenceData<'a> {
+            #[serde(skip_serializing_if = "Option::is_none")]
+            memory: Option<&'a str>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            environment: Option<&'a str>,
+        }
+        #[derive(Serialize)]
+        struct Dispatch<'a, T> {
+            input: T,
+            reference_data: ReferenceData<'a>,
+        }
+        let reference_data = ReferenceData {
+            memory: nonblank(&self.memory),
+            environment: nonblank(&self.environment),
+        };
+        match serde_json::from_str::<&RawValue>(content) {
+            Ok(input) => serde_json::to_string(&Dispatch {
+                input,
+                reference_data,
+            }),
+            Err(_) => serde_json::to_string(&Dispatch {
+                input: content,
+                reference_data,
+            }),
+        }
+        .map_err(|error| GraphError::ValueConversion {
+            target: "Chat dispatch message".into(),
+            reason: error.to_string(),
+        })
+    }
+}
+
+fn nonblank(value: &Option<String>) -> Option<&str> {
+    value.as_deref().filter(|text| !text.trim().is_empty())
+}
 
 /// One Chat submission with invocation-local context and tool/resource selection.
 /// Construction and serialization do not validate policy; `send` rejects invalid requests.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct ChatRequest<I> {
+#[schemars(rename = "ChatRequest")]
+pub struct ChatRequest<I, T = ()> {
+    #[serde(skip)]
+    pub(super) transient: Option<T>,
     pub(crate) input: I,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) key: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    // Retain the authored schema and decoder for snapshots written before transient memory.
+    #[serde(skip_serializing, default)]
+    #[schemars(!skip_serializing, skip_serializing_if = "Option::is_none")]
     pub(crate) memory: Option<String>,
+    #[serde(skip)]
+    pub(crate) environment: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) tools: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -21,10 +82,55 @@ pub struct ChatRequest<I> {
 }
 
 impl<I> ChatRequest<I> {
-    /// Supplies text memory for this invocation only, outside conversation history.
+    /// Starts a request without transient fields. The concrete default lets callers
+    /// construct requests before a Chat has been selected.
+    pub fn from(input: impl Into<Self>) -> Self {
+        input.into()
+    }
+
+    /// Attaches an application-defined object for this turn only.
+    ///
+    /// The builder fixes the transient type. Wrong types fail at compile time.
+    /// ```compile_fail
+    /// use pravah::{Chat, ChatRequest};
+    /// fn wrong_context(chat: &mut Chat<String, String, (), u32>) {
+    ///     let _result = chat.submit(ChatRequest::from(String::from("hi")).transient("wrong"));
+    /// }
+    /// ```
+    /// Serialization and validation happen at submission. Restore an unfinished turn with the same data.
+    pub fn transient<T>(self, value: T) -> ChatRequest<I, T> {
+        ChatRequest {
+            input: self.input,
+            key: self.key,
+            tools: self.tools,
+            resources: self.resources,
+            memory: self.memory,
+            environment: self.environment,
+            transient: Some(value),
+        }
+    }
+}
+
+impl<I, T> ChatRequest<I, T> {
+    /// Supplies recollections as reference data on the current user message at dispatch.
+    /// Empty text is omitted. The value is excluded from history and snapshots.
     pub fn memory(mut self, memory: impl Into<String>) -> Self {
         self.memory = Some(memory.into());
         self
+    }
+
+    /// Supplies live facts as a separate reference-data section for this turn.
+    /// Empty text is omitted. The value is excluded from history and snapshots.
+    pub fn environment(mut self, environment: impl Into<String>) -> Self {
+        self.environment = Some(environment.into());
+        self
+    }
+
+    pub(super) fn take_context(&mut self) -> ChatTurnContext {
+        ChatTurnContext {
+            memory: self.memory.take(),
+            environment: self.environment.take(),
+        }
     }
 
     /// Selects declared tools for this invocation; an empty selection disables domain tools.
@@ -80,12 +186,14 @@ impl<I> ChatRequest<I> {
     }
 }
 
-impl<I> From<I> for ChatRequest<I> {
+impl<I, T> From<I> for ChatRequest<I, T> {
     fn from(input: I) -> Self {
         Self {
             input,
             key: None,
             memory: None,
+            environment: None,
+            transient: None,
             tools: None,
             resources: None,
         }
@@ -99,10 +207,20 @@ impl From<&str> for ChatRequest<String> {
 
 impl ChatRequest<Value> {
     /// Decodes options without recursively copying the shared domain input.
-    pub(crate) fn decode(value: &Value) -> Result<Self, ValueError> {
+    pub(crate) fn decode(value: &Value, typed: bool) -> Result<Self, ValueError> {
         let invalid = || ValueError::Unsupported("invalid chat request envelope".into());
         let mut fields = value.object_entries().ok_or_else(invalid)?;
-        if fields.any(|(key, _)| !matches!(key, "input" | "key" | "memory" | "tools" | "resources"))
+        if typed
+            != value
+                .get("requires_transient")
+                .and_then(Value::as_bool)
+                .is_some()
+            || fields.any(|(key, _)| match key {
+                "input" | "key" | "tools" | "resources" => false,
+                "requires_transient" => !typed,
+                "memory" => typed,
+                _ => true,
+            })
         {
             return Err(invalid());
         }
@@ -110,6 +228,8 @@ impl ChatRequest<Value> {
             input: value.get("input").ok_or_else(invalid)?.clone(),
             key: from_value(value.get("key").cloned().unwrap_or(Value::NULL))?,
             memory: from_value(value.get("memory").cloned().unwrap_or(Value::NULL))?,
+            environment: None,
+            transient: None,
             tools: from_value(value.get("tools").cloned().unwrap_or(Value::NULL))?,
             resources: from_value(value.get("resources").cloned().unwrap_or(Value::NULL))?,
         })

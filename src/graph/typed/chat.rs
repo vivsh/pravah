@@ -1,25 +1,30 @@
 use super::*;
 use crate::graph::NodeId;
-use crate::graph::chat::ChatRequest;
+use crate::graph::chat::ChatInputContract;
 
 /// Builds one prepared chat graph and returns its authored application access points.
 pub(crate) fn build_chat_graph<I, O>(
     agent: Agent<O>,
+    contract: Option<ChatInputContract>,
 ) -> Result<(PreparedGraph, [NodeId; 2]), GraphError>
 where
     I: 'static + Serialize + DeserializeOwned + JsonSchema + Send + Sync,
     O: 'static + Serialize + DeserializeOwned + JsonSchema + Send + Sync,
 {
+    let typed = contract
+        .as_ref()
+        .is_some_and(|c| c.transient_schema.is_some());
     let root = Flow::<()>::root();
-    let request = root.clone().suspend::<ChatRequest<I>>();
+    let request = root.clone().suspend::<I>();
     let bootstrap_edge = request.edge;
     let start = request.mark();
-    let response: Flow<O> = Flow::from_typed(add_agent_node::<ChatRequest<I>, O>(
+    let response: Flow<O> = Flow::from_typed(add_agent_node::<I, O>(
         Arc::clone(&request.state),
         request.edge,
-        agent.for_chat(),
+        agent.for_chat(typed),
+        contract,
     ));
-    let next_request = response.suspend::<ChatRequest<I>>();
+    let next_request = response.suspend::<I>();
     let response_edge = next_request.edge;
     let _loop_edge = next_request.goto(start);
     let compiled = root.map(|value| value).finish::<()>()?;

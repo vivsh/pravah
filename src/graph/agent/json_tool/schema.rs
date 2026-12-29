@@ -10,11 +10,13 @@ pub(super) fn compile(
     tool: &str,
     label: &str,
 ) -> Result<jsonschema::Validator, String> {
+    compile_local(schema).map_err(|reason| format!("tool '{tool}' {label} schema: {reason}"))
+}
+
+pub(crate) fn compile_local(schema: &Value) -> Result<jsonschema::Validator, String> {
     let mut locations = Vec::new();
-    admit(schema, "", &mut locations)
-        .map_err(|reason| format!("tool '{tool}' {label} schema: {reason}"))?;
-    check_references(schema, "", &locations, &mut Vec::new())
-        .map_err(|reason| format!("tool '{tool}' {label} schema: {reason}"))?;
+    admit(schema, "", &mut locations)?;
+    check_references(schema, "", &locations, &mut Vec::new())?;
     // Admission forbids every retrieval source, including dialect overrides and rebasing.
     // The existing dependency also disables HTTP/file resolution through default-features=false.
     jsonschema::options()
@@ -22,12 +24,7 @@ pub(super) fn compile(
         .should_validate_formats(true)
         .should_ignore_unknown_formats(false)
         .build(schema)
-        .map_err(|error| {
-            format!(
-                "tool '{tool}' {label} schema at {}: {error}",
-                error.instance_path(),
-            )
-        })
+        .map_err(|error| format!("at {}: {error}", error.instance_path(),))
 }
 
 /// Walks only schema locations; enum, const, examples and defaults remain literal JSON.

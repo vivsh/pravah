@@ -14,7 +14,7 @@ for (index, message) in history.enum_messages(session_id, 6) {
 }
 ```
 
-`enum_messages` borrows Rath messages oldest-first. It excludes evicted entries,
+`enum_messages` borrows ModelCogs messages oldest-first. It excludes evicted entries,
 other sessions, framework summaries, tool-call proposals and tool results. User
 messages, final assistant messages and other system messages remain visible.
 `skip_recent` counts only exposed messages; zero skips none, and a count larger

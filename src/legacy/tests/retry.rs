@@ -104,7 +104,7 @@ async fn valid_retry_policies_execute() -> Result<(), ClientError> {
         let client = factory.create(&url, ClientOptions::default()).await?;
         let response = client.execute(&[]).await?;
         assert!(
-            matches!(response.output, crate::clients::ClientOutput::Output(value)
+            matches!(response.output, crate::clients::ClientOutput::Json(value)
             if value == serde_json::json!(42))
         );
         assert_eq!(script.calls().len(), 3);

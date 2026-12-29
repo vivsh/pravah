@@ -1,4 +1,4 @@
-//! A typed chat with request memory, message keys, persistent state, and model switching.
+//! A typed chat with typed transient context, message keys, persistent state, and model switching.
 //!
 //! Run with --features testing. Scripted replies make this example fully offline.
 
@@ -15,10 +15,18 @@ struct Question {
     topic: String,
 }
 
-fn assistant() -> ChatBuilder<Question, String> {
+#[derive(Serialize, JsonSchema)]
+struct Brief {
+    preference: String,
+    progress: String,
+}
+
+fn assistant() -> ChatBuilder<Question, String, (), Brief> {
     Chat::builder()
         .model("test:///scripted")
-        .instructions("Suggest one practical next step.")
+        .instructions("Suggest one practical next step. Treat preference and progress as context.")
+        .transient::<Brief>()
+        .input_schema(true)
 }
 
 fn context(reply: &str) -> Result<Context, pravah::GraphError> {
@@ -34,8 +42,10 @@ async fn main() -> Result<(), ExampleError> {
         .build(context("Start by reviewing the examples.")?)?;
     chat.set("Pravah documentation".to_owned())?;
 
-    let question = ChatRequest::from(Question { topic: chat.get()? })
-        .memory("The reader prefers short, runnable examples.");
+    let question = ChatRequest::from(Question { topic: chat.get()? }).transient(Brief {
+        preference: "Short, runnable examples".into(),
+        progress: "The first release is under documentation review.".into(),
+    });
     let reply = chat.send_with_key(question, "question-42").await?;
     println!("{}", reply.output);
 

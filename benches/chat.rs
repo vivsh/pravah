@@ -45,25 +45,30 @@ impl LlmBackend for Model {
     fn options(&self) -> &ClientOptions {
         &self.options
     }
-    async fn execute(&self, _messages: &[Message]) -> Result<ClientResponse, ClientError> {
+    async fn execute(
+        &self,
+        _messages: &[Message],
+        _headers: &http::HeaderMap,
+    ) -> Result<ClientResponse, ClientError> {
         Ok(ClientResponse::new(
             Provider::OpenAi,
-            ClientOutput::Output(serde_json::json!("answer")),
+            ClientOutput::Json(serde_json::json!("answer")),
         ))
     }
 
     /// Supplies two preview fragments and the same terminal result as ordinary generation.
-    async fn execute_stream<'a>(
+    async fn stream<'a>(
         &'a self,
         messages: &[Message],
-    ) -> Result<rath::llm::LlmStream<'a>, ClientError> {
+        headers: &http::HeaderMap,
+    ) -> Result<modelcogs::llm::LlmStream<'a>, ClientError> {
         let events = [
-            rath::llm::LlmEvent::TextDelta { text: "an".into() },
-            rath::llm::LlmEvent::TextDelta {
+            modelcogs::llm::LlmEvent::TextDelta { text: "an".into() },
+            modelcogs::llm::LlmEvent::TextDelta {
                 text: "swer".into(),
             },
-            rath::llm::LlmEvent::Completed {
-                response: self.execute(messages).await?,
+            modelcogs::llm::LlmEvent::Completed {
+                response: self.execute(messages, headers).await?,
             },
         ];
         Ok(Box::pin(futures::stream::iter(events.into_iter().map(Ok))))

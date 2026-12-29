@@ -1,6 +1,6 @@
 [package]
 name = "pravah"
-version = "0.4.26"
+version = "0.4.27"
 edition = "2024"
 description = "Typed, stepwise agentic information flows for Rust"
 license = "MIT OR Apache-2.0"
@@ -25,14 +25,14 @@ resolver = "3"
 [features]
 default = []
 testing = []
-mcp = ["dep:http", "dep:percent-encoding", "dep:rmcp"]
+mcp = ["dep:percent-encoding", "dep:rmcp"]
 
 [dependencies]
 base64 = "0.22"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "process", "time"] }
 schemars = "1.0.4"
 serde = { version = "1", features = ["derive", "rc"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["raw_value"] }
 sha2 = "0.10"
 jsonschema = { version = "0.49.9", default-features = false }
 thiserror = "2"
@@ -43,9 +43,9 @@ indexmap = { version = "2.14.0", features = ["serde"] }
 either = { version = "1.15.0", features = ["serde"] }
 futures = "0.3.32"
 uuid = { version = "1", features = ["v5", "v7", "serde"] }
-rath-rs = { version = "0.4.0", path = "../rath" }
+modelcogs = { version = "0.1.0", path = "../modelcogs" }
 rmcp = { version = "3.1", optional = true, default-features = false, features = ["client", "transport-streamable-http-client-reqwest"] }
-http = { version = "1", optional = true }
+http = "1"
 percent-encoding = { version = "2", optional = true }
 
 [dev-dependencies]

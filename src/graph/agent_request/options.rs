@@ -1,4 +1,4 @@
-//! Serde support for Rath's non-Serde option types, without normalizing inputs.
+//! Serde support for ModelCogs's non-Serde option types, without normalizing inputs.
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -7,12 +7,13 @@ use crate::clients::{
     CacheControl, ClientOptions, ResponseFormat, ThinkingLevel, ToolChoice, ToolDefinition,
 };
 
-/// Keeps the agent option shape alongside Rath's ordinary option codec, without recoding schemas.
+/// Keeps the agent option shape alongside ModelCogs's ordinary option codec, without recoding schemas.
 pub(crate) fn agent_value(
     name: &str,
     preamble: String,
     tools: Vec<crate::graph::Value>,
     schema: crate::graph::Value,
+    input_schema: crate::graph::Value,
     provider_config: crate::graph::Value,
     max_output_tokens: crate::graph::Value,
 ) -> Result<crate::graph::Value, crate::graph::GraphError> {
@@ -26,7 +27,7 @@ pub(crate) fn agent_value(
         ("tools", VmValue::array(tools)),
         ("thinking", VmValue::NULL),
         ("tool_choice", tool_choice.into()),
-        ("input_schema", VmValue::NULL),
+        ("input_schema", input_schema),
         (
             "response_format",
             object([("kind", "json_schema".into()), ("schema", schema)])?,
@@ -105,7 +106,7 @@ impl<J> Options<J> {
 }
 
 impl Options<Value> {
-    /// Reconstructs only supplied options; Rath retains validation and URL precedence ownership.
+    /// Reconstructs only supplied options; ModelCogs retains validation and URL precedence ownership.
     pub(crate) fn into_options(self) -> Result<ClientOptions, &'static str> {
         let (thinking, tool_choice, cache) = self.controls()?;
         let mut options = ClientOptions::default();

@@ -153,6 +153,9 @@ fn validate_response(request: &AgentRequest, response: &AgentResponse) -> Result
             "agent completion version or identity mismatch".into(),
         ));
     }
+    if request.requires_transient() && response.is_missing_transient() {
+        return Err(GraphError::MissingTransientContext);
+    }
     if let AgentOperation::Generate { .. } = request.operation.as_ref()
         && let Ok(value) = response.outcome()
     {

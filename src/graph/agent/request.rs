@@ -37,6 +37,12 @@ pub(super) fn generation(
         preamble(resolved)?,
         tools,
         payload.output_schema().clone(),
+        payload
+            .raw
+            .get("chat_input")
+            .and_then(|c| c.get("model_schema"))
+            .cloned()
+            .unwrap_or(Value::NULL),
         resolved
             .get("provider_config")
             .cloned()

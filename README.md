@@ -33,6 +33,11 @@ struct Question {
     topic: String,
 }
 
+#[derive(Serialize, JsonSchema)]
+struct Brief {
+    project: String,
+}
+
 #[derive(Serialize, Deserialize, JsonSchema)]
 struct Report {
     summary: String,
@@ -41,7 +46,9 @@ struct Report {
 
 let mut chat = Chat::builder::<Question, Report>()
     .model("openai:///gpt-5")
-    .instructions("Help the user make well-reasoned product decisions.")
+    .instructions("Help the user make product decisions. Use project as background.")
+    .transient::<Brief>()
+    .input_schema(true)
     .turn_budget(6)
     .max_output_tokens(2_000)
     .state(String::from("A scheduling app for small teams"))
@@ -50,7 +57,7 @@ let mut chat = Chat::builder::<Question, Report>()
 let request = ChatRequest::from(Question {
     topic: "What should we include in our first release?".into(),
 })
-.memory(format!("Current project: {}", chat.get()?));
+.transient(Brief { project: chat.get()? });
 
 let reply = chat.send_with_key(request, "message-42").await?;
 println!("{}", reply.output.summary);
@@ -62,9 +69,9 @@ let follow_up = chat.send(Question {
 let checkpoint = chat.snapshot()?;
 ```
 
-The chat retains its conversation between sends. Its input, output, and
-application state have fixed Rust types; model responses are decoded into
-`Report`, ready for application code. Builder inputs are rendered as JSON text.
+The first message gives the model both `topic` and `project` in one JSON object.
+Only `topic` goes into the saved user message. The follow-up omits `project`.
+Pravah decodes each answer into a typed `Report`.
 For a text-only conversation, use `Chat::builder::<String, String>()` and
 `chat.send("Hello").await?`.
 
@@ -116,9 +123,9 @@ save_checkpoint(checkpoint).await?;
 ```
 
 One snapshot holds conversation history, application state, and execution
-progress. State does not automatically enter the model's context: the first
-example explicitly supplies it as memory. Per-message memory stays outside
-conversation history, but may be retained in execution checkpoints.
+progress. The first example explicitly shares a value from saved state with the
+model. Pravah saves no extra copy of the transient fields. To resume an unfinished
+turn, [resupply its original context](docs/chat.md#turn-context-and-recovery).
 
 Restore with the same builder definition and state type, attaching fresh
 runtime dependencies. You can update instructions or
@@ -129,7 +136,9 @@ without discarding the conversation:
 let checkpoint = load_checkpoint().await?;
 let mut chat = Chat::builder::<Question, Report>()
     .model("openai:///gpt-5")
-    .instructions("Help the user make well-reasoned product decisions.")
+    .instructions("Help the user make product decisions. Use project as background.")
+    .transient::<Brief>()
+    .input_schema(true)
     .turn_budget(6)
     .max_output_tokens(2_000)
     .restore::<String>(checkpoint, Context::default())?;
@@ -254,7 +263,7 @@ should be idempotent or deduplicated as appropriate.
 
 ```toml
 [dependencies]
-pravah = "0.4.26"
+pravah = "0.4.27"
 schemars = "1"
 serde = { version = "1", features = ["derive"] }
 ```

@@ -22,7 +22,7 @@ pub struct AgentConfig {
     /// Overrides the default last-turn reminder injected when `turn_budget` is reached.
     /// When `None` a provider-appropriate default is used.
     pub turn_budget_message: Option<String>,
-    /// Opaque provider-specific LLM configuration passed through to Rath.
+    /// Opaque provider-specific LLM configuration passed through to ModelCogs.
     pub provider_config: Option<Value>,
 }
 

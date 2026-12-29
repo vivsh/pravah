@@ -16,8 +16,10 @@ mod response;
 pub use executor::{AgentExecutor, DynAgentHandler};
 pub use response::{AgentError, AgentResponse};
 
-/// Version of the direct agent request protocol, independent of Rath's implementation.
+/// Base worker protocol for ordinary requests and all completions.
+/// Use [`AgentRequest::requires_transient`] to route typed generations.
 pub const AGENT_REQUEST_VERSION: u32 = 2;
+const TRANSIENT_REQUEST_VERSION: u32 = 3;
 
 /// Serializable inputs for one externally scheduled agent operation.
 /// Runtime dependencies, credentials supplied through Context, and task scheduling
@@ -53,6 +55,8 @@ pub(crate) enum AgentOperation {
         input: Value,
     },
     Generate {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        required_transient_schema: Option<Value>,
         session_id: String,
         model: String,
         options: Value,
@@ -80,11 +84,36 @@ pub(crate) fn object<const N: usize>(
     .map_err(|error| super::GraphError::AgentRequestValidation(error.to_string()))
 }
 
+impl AgentOperation {
+    fn transient_schema(&self) -> Option<&Value> {
+        match self {
+            Self::Generate {
+                required_transient_schema,
+                ..
+            } => required_transient_schema.as_ref(),
+            _ => None,
+        }
+    }
+
+    fn version(&self) -> u32 {
+        if self.transient_schema().is_some() {
+            TRANSIENT_REQUEST_VERSION
+        } else {
+            AGENT_REQUEST_VERSION
+        }
+    }
+}
+
 impl AgentRequest {
+    /// True only for a generation that requires separately supplied transient data.
+    pub fn requires_transient(&self) -> bool {
+        self.operation.transient_schema().is_some()
+    }
+
     /// Constructs immutable work at the VM's checked request boundary.
     pub(crate) fn new(id: Uuid, operation: AgentOperation) -> Self {
         Self {
-            version: AGENT_REQUEST_VERSION,
+            version: operation.version(),
             id,
             persist: None,
             operation: Arc::new(operation),
@@ -179,7 +208,7 @@ impl<'de> Deserialize<'de> for AgentRequest {
             operation: AgentOperation,
         }
         let wire = Wire::deserialize(deserializer)?;
-        if wire.version != AGENT_REQUEST_VERSION {
+        if wire.version != wire.operation.version() {
             return Err(serde::de::Error::custom(
                 "unsupported agent request version",
             ));

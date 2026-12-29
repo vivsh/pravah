@@ -283,6 +283,9 @@ impl AgentHandler {
         let mut guidance = Vec::new();
         append_guidance(&mut guidance, checkpoint.guidance.as_deref());
         let operation = crate::graph::agent_request::AgentOperation::Generate {
+            required_transient_schema: payload
+                .required_transient_schema(&checkpoint.input)?
+                .cloned(),
             session_id: checkpoint.session_id.clone(),
             model: fields
                 .get("model")
@@ -330,9 +333,17 @@ impl AgentHandler {
         };
         let concluding = conclusion.is_some();
         match response.output {
-            ClientOutput::Output(output) => {
+            ClientOutput::Json(output) => {
                 self.complete_output(payload, checkpoint, output, response.usage, concluding, ctx)
             }
+            ClientOutput::Text(output) => self.complete_output(
+                payload,
+                checkpoint,
+                JsonValue::String(output),
+                response.usage,
+                concluding,
+                ctx,
+            ),
             ClientOutput::ToolCalls { text: _, calls } if concluding => {
                 Err(GraphError::AgentConclusion {
                     agent: payload.agent_id.to_owned(),

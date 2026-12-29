@@ -100,6 +100,103 @@ fn tools(tools: Toolset) -> Toolset {
     tools.tool(lookup)
 }
 
+/// Streaming borrows the same dispatch-only context as ordinary generation.
+#[tokio::test]
+async fn stream_keeps_turn_context_out_of_snapshot() -> Result<(), GraphError> {
+    let stats = Arc::new(Stats::default());
+    let mut chat = builder().build(context(Mode::TurnContext, stats.clone())?)?;
+    let request = pravah::ChatRequest::from("question")
+        .memory("stream-memory")
+        .environment("stream-environment");
+    let turn = chat
+        .send_stream(request, |_, _| std::future::ready(()))
+        .await?;
+    assert_eq!(turn.output, "authoritative answer");
+    assert_eq!(stats.starts.load(Ordering::SeqCst), 1);
+    let saved = serde_json::to_string(&chat.snapshot()?).map_err(codec)?;
+    assert!(!saved.contains("stream-memory") && !saved.contains("stream-environment"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn streamed_typed_context_is_dispatch_only() -> Result<(), GraphError> {
+    #[derive(Serialize, Deserialize, JsonSchema)]
+    struct Input {
+        topic: String,
+    }
+    #[derive(Serialize, JsonSchema)]
+    struct Weather {
+        weather: String,
+    }
+    let stats = Arc::new(Stats::default());
+    let build = || {
+        Chat::builder::<Input, String>()
+            .model("test:///stream")
+            .transient::<Weather>()
+    };
+    let mut chat = build().build(context(Mode::TypedContext, stats.clone())?)?;
+    let request = pravah::ChatRequest::from(Input {
+        topic: "sky".into(),
+    })
+    .transient(Weather {
+        weather: "clear-356".into(),
+    });
+    let mut send = Box::pin(chat.send_stream(request, |_, _| std::future::pending::<()>()));
+    assert!(
+        futures::future::poll_fn(|cx| std::task::Poll::Ready(send.as_mut().poll(cx)))
+            .await
+            .is_pending()
+    );
+    drop(send);
+    let mut chat = build().restore::<()>(
+        chat.snapshot()?,
+        context(Mode::TypedContext, stats.clone())?,
+    )?;
+    let work = chat
+        .pending_agent()
+        .ok_or_else(|| GraphError::Invalid("missing stream".into()))?;
+    let missing = chat
+        .executor()
+        .execute_stream(work, |_, _| std::future::ready(()))
+        .await;
+    assert!(matches!(
+        chat.resume_agent(missing),
+        Err(GraphError::MissingTransientContext)
+    ));
+    assert_eq!(stats.starts.load(Ordering::SeqCst), 1);
+    let work = chat
+        .pending_agent()
+        .ok_or_else(|| GraphError::Invalid("lost stream".into()))?;
+    let response = chat
+        .executor()
+        .execute_stream_with_transient(
+            work,
+            &Weather {
+                weather: "clear-356".into(),
+            },
+            |_, _| std::future::ready(()),
+        )
+        .await?;
+    chat.resume_agent(response)?;
+    loop {
+        match chat.next()? {
+            pravah::ChatStep::Continue => {}
+            pravah::ChatStep::Done(turn) => {
+                assert_eq!(turn.output, "authoritative answer");
+                break;
+            }
+            _ => return Err(GraphError::Invalid("unexpected stream step".into())),
+        }
+    }
+    assert_eq!(stats.starts.load(Ordering::SeqCst), 2);
+    assert!(
+        !serde_json::to_string(&chat.snapshot()?)
+            .map_err(codec)?
+            .contains("clear-356")
+    );
+    Ok(())
+}
+
 async fn lookup(request: Lookup, _: Context) -> Result<String, pravah::tools::ToolError> {
     Ok(format!("found {}", request.query))
 }

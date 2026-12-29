@@ -44,7 +44,7 @@ pub(crate) fn validate_json_snapshot(
             contract.validate_envelope(output)?;
         }
     }
-    if payload.get("version").and_then(Value::as_u64) == Some(u64::from(JSON_PAYLOAD_VERSION))
+    if has_json_tools(payload)
         && let Some(checkpoint) = checkpoint
     {
         validate_checkpoint_values(payload, children, checkpoint)?;

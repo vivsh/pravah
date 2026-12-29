@@ -73,7 +73,8 @@ pub(super) fn run(rt: &tokio::runtime::Runtime) -> Result<(), GraphError> {
     measure(rt, "chat/builder", &mut chat, request, false)?;
     measure(rt, "chat/builder_keyed", &mut chat, request, true)?;
     builder_controlled(rt)?;
-    large_inputs(rt)
+    large_inputs(rt)?;
+    typed_turns(rt)
 }
 
 /// Separates callback-free controlled construction from steady-state controller dispatch.
@@ -149,16 +150,17 @@ fn large_inputs(rt: &tokio::runtime::Runtime) -> Result<(), GraphError> {
 }
 
 /// Measures initialized sends, including necessary input allocation and conversion.
-pub(super) fn measure<I, R>(
+pub(super) fn measure<I, R, T>(
     rt: &tokio::runtime::Runtime,
     name: &str,
-    chat: &mut Chat<I, String>,
+    chat: &mut Chat<I, String, (), T>,
     input: fn() -> R,
     keyed: bool,
 ) -> Result<(), GraphError>
 where
     I: Serialize + DeserializeOwned + JsonSchema + Send + Sync + 'static,
-    R: Into<ChatRequest<I>>,
+    T: Serialize + JsonSchema + Send + Sync + 'static,
+    R: Into<ChatRequest<I, T>>,
 {
     if std::env::var("PRAVAH_BENCH_CASE").is_ok_and(|selected| selected != name) {
         return Ok(());
@@ -194,4 +196,102 @@ where
     samples.sort();
     println!("{name}: {samples:?} ns/turn");
     Ok(())
+}
+
+#[derive(serde::Deserialize, Serialize, JsonSchema)]
+struct Question {
+    question: String,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct Scene {
+    location: String,
+}
+
+fn prompt() -> Question {
+    Question {
+        question: question(),
+    }
+}
+
+fn with_scene() -> ChatRequest<Question, Scene> {
+    ChatRequest::from(prompt()).transient(Scene {
+        location: "station".into(),
+    })
+}
+
+fn large_scene() -> ChatRequest<Question, Scene> {
+    ChatRequest::from(prompt()).transient(Scene {
+        location: large_question(),
+    })
+}
+
+fn typed_turns(rt: &tokio::runtime::Runtime) -> Result<(), GraphError> {
+    let context = || {
+        Ok::<_, GraphError>(Context::default().with_providers(pravah::testing::providers(Factory)?))
+    };
+    let build = || {
+        Chat::builder::<Question, String>()
+            .model("test:///test")
+            .input_schema(true)
+            .compactor(BoundHistory)
+    };
+    let mut plain = build().build(context()?)?;
+    measure(rt, "chat/schema_only", &mut plain, prompt, false)?;
+    let start = Instant::now();
+    let mut chat = build().transient::<Scene>().build(context()?)?;
+    println!("chat/typed_construction: {} ns", start.elapsed().as_nanos());
+    measure(rt, "chat/typed", &mut chat, with_scene, false)?;
+    measure(rt, "chat/large_context", &mut chat, large_scene, false)?;
+    chat.submit(large_scene())?;
+    loop {
+        match chat.next()? {
+            pravah::ChatStep::Continue => {}
+            pravah::ChatStep::Agent(work) if work.requires_transient() => {
+                let saved = chat.snapshot()?;
+                let bytes =
+                    serde_json::to_vec(&saved).map_err(|e| GraphError::Invalid(e.to_string()))?;
+                let request =
+                    serde_json::to_vec(&work).map_err(|e| GraphError::Invalid(e.to_string()))?;
+                let worker = pravah::AgentExecutor::new(context()?).with_compactor(BoundHistory);
+                let scene = Scene {
+                    location: large_question(),
+                };
+                let execute = || rt.block_on(worker.execute_with_transient(&work, &scene));
+                let completion = execute()?;
+                if completion.outcome().is_err() {
+                    return Err(GraphError::Invalid("detached generation failed".into()));
+                }
+                let mut result = Ok(());
+                let allocations = allocation_counter::measure(|| result = execute().map(drop));
+                result?;
+                let start = Instant::now();
+                for _ in 0..100 {
+                    std::hint::black_box(execute()?);
+                }
+                println!(
+                    "chat/detached_large_generation: {} ns, {} allocations / {} bytes",
+                    start.elapsed().as_nanos() / 100,
+                    allocations.count_total,
+                    allocations.bytes_total
+                );
+                let start = Instant::now();
+                let _restored = build()
+                    .transient::<Scene>()
+                    .restore::<()>(saved, context()?)?;
+                println!(
+                    "chat/typed_restore: {} ns, {} snapshot bytes, {} request bytes",
+                    start.elapsed().as_nanos(),
+                    bytes.len(),
+                    request.len()
+                );
+                return Ok(());
+            }
+            pravah::ChatStep::Agent(work) => {
+                let response = rt.block_on(chat.execute_agent(&work));
+                chat.resume_agent(response)?;
+            }
+            _ => return Err(GraphError::Invalid("expected typed generation".into())),
+        }
+    }
 }

@@ -62,7 +62,7 @@ fn last_role_returns_latest_live_role() {
 fn total_usage_requires_both_values() {
     let mut history = MessageHistory::new();
     history.push("s1", "agent", {
-        let mut message = Message::new(Role::Assistant, "x".into());
+        let mut message = Message::new(Role::Assistant, "x");
         message.usage = Some({
             let mut usage = TokenUsage::default();
             usage.input = Some(5);

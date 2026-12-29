@@ -8,7 +8,7 @@ Pravah workflow. For execution and persistence, start with
 ## Streaming with an independent worker
 
 The synchronous VM still emits `Step::Agent(request)`. A worker can opt into
-Rath streaming without changing the workflow definition:
+ModelCogs streaming without changing the workflow definition:
 
 ```rust
 let completion = executor.execute_stream(&request, |request_id, event| async move {
@@ -19,7 +19,7 @@ runtime.resume_agent(completion)?;
 
 `publish_preview` is application code accepting `Uuid` and
 `pravah::clients::LlmEvent`. It must handle its own delivery failures. The worker
-forwards only provisional events and awaits each callback; the terminal Rath
+forwards only provisional events and awaits each callback; the terminal ModelCogs
 response follows the existing durable completion path. Non-generation operations
 execute normally without events. Unsupported backends return a portable failure,
 never an ordinary-generation fallback. Live streams are runtime-only and cannot
@@ -162,10 +162,10 @@ AgentConfig::new(model, instructions, Message::user(question))
 forced conclusion. It includes reasoning tokens where the provider counts them;
 it is not a cap on the entire agent invocation or a guarantee that the prompt
 fits the model's context window. `turn_budget` separately limits ordinary model
-turns. With no output cap configured, Rath's existing provider defaults apply.
+turns. With no output cap configured, ModelCogs's existing provider defaults apply.
 
 Zero and repeated declarations produce `GraphError::AgentConfigValidation`
-before activation changes history. Rath validates provider-specific ranges and
+before activation changes history. ModelCogs validates provider-specific ranges and
 rejects conflicting token-limit aliases in provider JSON. Custom client factories
 must preserve the cap and use a client that honors it.
 
@@ -183,7 +183,7 @@ enforcement.
 
 ## Inspect Client Errors
 
-Pravah uses Rath's structured `ClientError`. Inspect its classification
+Pravah uses ModelCogs's structured `ClientError`. Inspect its classification
 instead of matching the former error enum variants:
 
 ```rust
@@ -201,7 +201,7 @@ private content. Do not log raw response bodies by default.
 Graph workflows and Chat cross a serializable worker boundary. Creation and
 execution failures become `GraphError::AgentFailed { source: AgentError }`.
 Use the borrowed `agent_error()` accessor; diagnostics are portable values,
-not the original Rath Rust error or source chain:
+not the original ModelCogs Rust error or source chain:
 
 ```rust
 use pravah::GraphError;
@@ -220,14 +220,16 @@ fn inspect_failure(error: &GraphError) {
 }
 ```
 
-Rath diagnostics retain kind, provider, operation, HTTP status, provider code,
+The portable code and details key `rath` are retained for compatibility with
+saved completions and existing consumers. ModelCogs diagnostics retain kind,
+provider, operation, HTTP status, provider code,
 request ID, retry metadata, response-body bytes and normalized nested causes
 when supplied. `AgentError::message()` and `details()` may expose private content;
 default Display and Debug do not. Both `Chat::send` and `send_with_key` use this
 same portable failure contract, including after restoration.
 
 Direct local integrations can still return `GraphError::AgentClient { operation,
-source }`, and `client_error()` borrows that original Rath error. The executor
+source }`, and `client_error()` borrows that original ModelCogs error. The executor
 normalizes it before returning a durable response; no nonserialized error source
 travels alongside that response.
 
@@ -307,7 +309,7 @@ failures. Rejected proposals and calls to unavailable tools do not consume it.
 When a tool reaches zero it is omitted from later model requests. If a batch
 contains more calls than remain, Pravah admits them in proposal order and
 returns the ordinary unavailable result for the excess. Structured output,
-including Rath's provider-specific exit tool, remains available.
+including ModelCogs's provider-specific exit tool, remains available.
 
 Budgets are invocation-local and survive snapshot restoration. They are hard
 ceilings when combined with a custom controller. A controller can inspect
@@ -377,7 +379,7 @@ example including suspension and typed resume.
 Enable the `mcp` feature to use Streamable HTTP resource servers:
 
 ```toml
-pravah = { version = "0.4.26", features = ["mcp"] }
+pravah = { version = "0.4.27", features = ["mcp"] }
 ```
 
 Register credentials and headers on the runtime `Context`, not in the graph or
@@ -459,8 +461,9 @@ Use `base_url` for compatible proxies or self-hosted endpoints.
 
 ## Provider Registries
 
-Graph agents use Rath's built-in providers by default. Register an application
+Graph agents use ModelCogs's built-in providers by default. Register an application
 factory on the runtime `Context` to handle a custom scheme such as `company:///model`.
+From source, use a sibling ModelCogs checkout at `../modelcogs`.
 
 ```rust
 use pravah::Context;
@@ -471,7 +474,7 @@ use pravah::clients::{
 fn company_context(
     factory: impl ProviderFactory<ClientOptions, Client = Client> + 'static,
 ) -> Result<Context, ClientError> {
-    let registry = ProviderRegistry::with_builtins()
+    let registry = ProviderRegistry::with_builtin_transports()
         .with_llm_factory(Provider::External("company".into()), factory)?;
     Ok(Context::default().with_providers(registry))
 }
@@ -485,6 +488,9 @@ registration. If the selected factory rejects a request, its error is final.
 Implement `ProviderFactory<ClientOptions>` with `type Client = Client` and
 `async fn create(&self, model: &ModelUrl, options: ClientOptions)`. Construct
 the handle with `Client::from_backend` and implement execution in `LlmBackend`.
+ModelCogs custom backends receive a `&http::HeaderMap` on execution and streaming.
+Construct clients with `registry.llm_with(url, options).await` and start direct
+ModelCogs streams with `client.stream(&messages).await`.
 The [streaming example](../examples/graph_chat_stream.rs) shows a complete
 local implementation. Supply the registry again when restoring a snapshot.
 
@@ -506,7 +512,7 @@ let factory = RateLimitLayer::new()
     .with_limit(Provider::External("company".into()), RateLimit::new(60_000, 4))
     .layer(factory);
 
-let providers = ProviderRegistry::with_builtins()
+let providers = ProviderRegistry::with_builtin_transports()
     .with_llm_factory(Provider::External("company".into()), factory)?;
 let ctx = Context::default().with_providers(providers);
 ```

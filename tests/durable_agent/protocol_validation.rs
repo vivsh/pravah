@@ -111,7 +111,7 @@ async fn response_validation_does_not_copy_metadata() -> Result<(), GraphError> 
     let mut measured = Vec::new();
     for count in [1, 1000] {
         let factory = pravah::testing::ScriptedFactory::new().then(
-            ClientResponse::new(Provider::OpenAi, ClientOutput::Output(json!("answer")))
+            ClientResponse::new(Provider::OpenAi, ClientOutput::Json(json!("answer")))
                 .with_raw_metadata(Some(json!({"data": vec!["value".repeat(100); count]}))),
         );
         let mut chat =

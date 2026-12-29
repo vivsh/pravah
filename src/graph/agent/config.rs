@@ -219,7 +219,7 @@ impl AgentConfig {
         self
     }
 
-    /// Sets opaque provider-specific configuration passed through to Rath.
+    /// Sets opaque provider-specific configuration passed through to ModelCogs.
     pub fn provider_config(mut self, config: impl Into<JsonValue>) -> Self {
         self.provider_config = Some(config.into());
         self
@@ -229,7 +229,7 @@ impl AgentConfig {
     ///
     /// Includes reasoning tokens where the provider counts them. Zero or repeated
     /// declarations fail activation with `GraphError::AgentConfigValidation`.
-    /// Rath validates provider-specific restrictions and reports exhaustion as
+    /// ModelCogs validates provider-specific restrictions and reports exhaustion as
     /// `GraphError::AgentOutputLimit`; truncated output is never a successful answer.
     /// This is independent of the agent's turn budget and the input context size.
     pub fn max_output_tokens(mut self, tokens: u32) -> Self {

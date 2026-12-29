@@ -10,6 +10,7 @@ fn generation_routing_is_borrowed_and_round_trips() -> Result<(), GraphError> {
         id: Uuid::nil(),
         persist: None,
         operation: Arc::new(AgentOperation::Generate {
+            required_transient_schema: None,
             session_id: "key:tenant/conversation".into(),
             model: "openai:///model".into(),
             options: Value::NULL,
@@ -73,6 +74,7 @@ fn shared_request_routing_allocates_nothing() {
             .into(),
         ),
         operation: Arc::new(AgentOperation::Generate {
+            required_transient_schema: None,
             session_id: "key:conversation".into(),
             model: "openrouter:///provider/model".into(),
             options: Value::NULL,

@@ -16,7 +16,7 @@ pub(super) async fn pending(chat: &mut Chat<String, String>) -> Result<AgentRequ
     }
 }
 
-/// The request carries resolved memory and exact keyed messages, with no extra preparation request.
+/// The request carries exact keyed messages and leaves recalls out of persistence and the preamble.
 #[tokio::test]
 async fn preparation_preserves_messages_and_options() -> Result<(), GraphError> {
     let calls = Arc::new(AtomicUsize::new(0));
@@ -30,11 +30,10 @@ async fn preparation_preserves_messages_and_options() -> Result<(), GraphError> 
     let wire = serde_json::to_value(&request).map_err(codec)?;
     assert_eq!(wire["entries"].as_array().map(Vec::len), Some(3));
     assert_eq!(wire["entries"][2]["message"]["key"], "new-key");
-    assert!(
-        wire["options"]["preamble"]
-            .as_str()
-            .is_some_and(|text| text.contains(&"m".repeat(100_000)))
-    );
+    assert_eq!(wire["entries"][2]["message"]["content"], "\"pending\"");
+    assert!(!wire.to_string().contains(&"m".repeat(100_000)));
+    let snapshot = serde_json::to_string(&chat.snapshot()?).map_err(codec)?;
+    assert!(!snapshot.contains(&"m".repeat(100_000)));
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     Ok(())
 }

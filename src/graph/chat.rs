@@ -3,7 +3,7 @@ use std::marker::PhantomData;
 use schemars::JsonSchema;
 use serde::{Serialize, de::DeserializeOwned};
 
-use super::{AgentExecutor, AgentRequest, AgentResponse};
+use super::{AgentError, AgentExecutor, AgentRequest, AgentResponse};
 use crate::Context;
 use crate::history::{Compactor, HistoryStore};
 use uuid::Uuid;
@@ -21,8 +21,12 @@ mod request;
 mod streaming;
 #[cfg(test)]
 mod tests;
+mod transient;
+
 pub use builder::ChatBuilder;
-pub use request::ChatRequest;
+pub use request::{ChatRequest, ChatTurnContext};
+use transient::Submission;
+pub(crate) use transient::{ChatInputContract, TurnData, compile_transient, transient_schema};
 
 /// One assistant response produced by graph chat.
 #[derive(Debug, Clone)]
@@ -56,11 +60,12 @@ impl<O> ChatTurn<O> {
 ///     chat.send("not a number").await;
 /// }
 /// ```
-pub struct Chat<I, O, S = ()> {
+pub struct Chat<I, O, S = (), T = ()> {
     runtime: Runtime,
     executor: AgentExecutor,
+    turn_context: Option<TurnData>,
     input_boundaries: [NodeId; 2],
-    _marker: PhantomData<fn(I, S) -> O>,
+    _marker: PhantomData<fn(I, S, T) -> O>,
 }
 
 impl<I, O> Chat<I, O>
@@ -91,27 +96,7 @@ where
         state: S,
         context: Context,
     ) -> Result<Self, GraphError> {
-        Self::from_definition(agent(Agent::root()), state, context)
-    }
-
-    /// Initializes the common graph for function-defined and builder-created chats.
-    fn from_definition(agent: Agent<O>, state: S, context: Context) -> Result<Self, GraphError> {
-        let (prepared, input_boundaries) = build_chat_graph::<I, O>(agent)?;
-        let executor = prepared.executor(context);
-        let mut runtime = prepared.start(Value::NULL, Uuid::now_v7())?;
-        runtime.initialize_application_state(state)?;
-        let [bootstrap, _] = input_boundaries;
-        if !matches!(runtime.next()?, Step::Suspend(_)) || !runtime.chat_ready(&[bootstrap]) {
-            return Err(GraphError::Invalid(
-                "chat did not reach its initial input boundary".into(),
-            ));
-        }
-        Ok(Self {
-            runtime,
-            executor,
-            input_boundaries,
-            _marker: PhantomData,
-        })
+        Self::from_definition(agent(Agent::root()), state, context, false)
     }
 
     /// Restores execution and application state using freshly supplied runtime context.
@@ -124,7 +109,53 @@ where
         snapshot: Snapshot,
         context: Context,
     ) -> Result<Self, GraphError> {
-        Self::restore_definition(agent(Agent::root()), snapshot, context)
+        Self::restore_definition(agent(Agent::root()), snapshot, context, false)
+    }
+}
+
+impl<I, O, S, T> Chat<I, O, S, T>
+where
+    I: 'static + Serialize + DeserializeOwned + JsonSchema + Send + Sync,
+    O: 'static + Serialize + DeserializeOwned + JsonSchema + Send + Sync,
+    S: 'static + Serialize + DeserializeOwned + JsonSchema + Send + Sync,
+    T: 'static + Serialize + JsonSchema + Send + Sync,
+{
+    fn prepare(
+        agent: Agent<O>,
+        transmit: bool,
+    ) -> Result<(super::PreparedGraph, [NodeId; 2]), GraphError> {
+        let contract = ChatInputContract::build::<I, T>(transmit)?;
+        if transient::enabled::<T>() {
+            build_chat_graph::<Submission<I>, O>(agent, contract)
+        } else {
+            build_chat_graph::<ChatRequest<I>, O>(agent, contract)
+        }
+    }
+
+    /// Initializes the common graph for function-defined and builder-created chats.
+    fn from_definition(
+        agent: Agent<O>,
+        state: S,
+        context: Context,
+        transmit: bool,
+    ) -> Result<Self, GraphError> {
+        let (prepared, input_boundaries) = Self::prepare(agent, transmit)?;
+        let executor = prepared.executor(context);
+        let mut runtime = prepared.start(Value::NULL, Uuid::now_v7())?;
+        runtime.initialize_application_state(state)?;
+        let [bootstrap, _] = input_boundaries;
+        if !matches!(runtime.next()?, Step::Suspend(_)) || !runtime.chat_ready(&[bootstrap]) {
+            return Err(GraphError::Invalid(
+                "chat did not reach its initial input boundary".into(),
+            ));
+        }
+        Ok(Self {
+            runtime,
+            executor,
+            turn_context: None,
+            input_boundaries,
+            _marker: PhantomData,
+        })
     }
 
     /// Restores without calling application handlers and checks retained submission values.
@@ -132,13 +163,15 @@ where
         agent: Agent<O>,
         snapshot: Snapshot,
         context: Context,
+        transmit: bool,
     ) -> Result<Self, GraphError> {
-        let (prepared, input_boundaries) = build_chat_graph::<I, O>(agent)?;
+        let (prepared, input_boundaries) = Self::prepare(agent, transmit)?;
         let executor = prepared.executor(context);
         let runtime = prepared.restore(snapshot)?;
         let chat = Self {
             runtime,
             executor,
+            turn_context: None,
             input_boundaries,
             _marker: PhantomData,
         };
@@ -206,7 +239,7 @@ where
     /// retries them. Agent/tool suspension returns `GraphError::ChatSuspended`.
     pub async fn send(
         &mut self,
-        input: impl Into<ChatRequest<I>>,
+        input: impl Into<ChatRequest<I, T>>,
     ) -> Result<ChatTurn<O>, GraphError> {
         self.accept_submission(input, None, "send")?;
         self.finish_send().await
@@ -216,7 +249,7 @@ where
     /// The key is durable before activation; readiness and conversion failures accept no input.
     pub async fn send_with_key(
         &mut self,
-        input: impl Into<ChatRequest<I>>,
+        input: impl Into<ChatRequest<I, T>>,
         key: impl Into<String>,
     ) -> Result<ChatTurn<O>, GraphError> {
         self.accept_submission(input, Some(key.into()), "send_with_key")?;
@@ -226,7 +259,7 @@ where
     /// Validates and converts before changing the suspended execution.
     fn accept_submission(
         &mut self,
-        input: impl Into<ChatRequest<I>>,
+        input: impl Into<ChatRequest<I, T>>,
         key: Option<String>,
         operation: &'static str,
     ) -> Result<(), GraphError> {
@@ -235,19 +268,53 @@ where
         if let Some(key) = key {
             input.key = Some(key);
         }
-        input.validate(self.runtime.chat_agent_payload(&self.input_boundaries)?)?;
-        self.runtime.resume(input)
+        let payload = self.runtime.chat_agent_payload(&self.input_boundaries)?;
+        input.validate(payload)?;
+        if payload.get("chat_input").is_some()
+            && (input.memory.is_some() || input.environment.is_some())
+        {
+            return Err(GraphError::ChatRequestValidation {
+                reason: "the reference_data wrapper conflicts with a typed Chat contract".into(),
+            });
+        }
+        self.turn_context = if transient::enabled::<T>() {
+            let data = input
+                .transient
+                .take()
+                .map(|t| self.validate_transient(t))
+                .transpose()?;
+            let submission =
+                super::to_value(Submission::new(input, data.is_some())).map_err(|error| {
+                    GraphError::ValueConversion {
+                        target: "Chat submission".into(),
+                        reason: error.to_string(),
+                    }
+                })?;
+            transient::validate_fields(&submission, payload)?;
+            self.runtime.resume_value(submission)?;
+            data
+        } else {
+            if input.transient.is_some() {
+                return Err(GraphError::ChatRequestValidation {
+                    reason: "no transient type declared".into(),
+                });
+            }
+            let context = input.take_context();
+            self.runtime.resume(input)?;
+            Some(TurnData::Reference(context))
+        };
+        Ok(())
     }
 
     /// Accepts a typed submission without executing effects or advancing the turn.
-    pub fn submit(&mut self, input: impl Into<ChatRequest<I>>) -> Result<(), GraphError> {
+    pub fn submit(&mut self, input: impl Into<ChatRequest<I, T>>) -> Result<(), GraphError> {
         self.accept_submission(input, None, "submit")
     }
 
     /// Accepts a durable keyed submission without executing effects.
     pub fn submit_with_key(
         &mut self,
-        input: impl Into<ChatRequest<I>>,
+        input: impl Into<ChatRequest<I, T>>,
         key: impl Into<String>,
     ) -> Result<(), GraphError> {
         self.accept_submission(input, Some(key.into()), "submit_with_key")
@@ -263,6 +330,7 @@ where
             Step::Continue => Ok(ChatStep::Continue),
             Step::Agent(request) => Ok(ChatStep::Agent(request)),
             Step::Suspend(value) if self.runtime.chat_ready(&[self.input_boundaries[1]]) => {
+                self.turn_context = None;
                 Ok(ChatStep::Done(self.decode_response(value)?))
             }
             Step::Suspend(value) => Ok(ChatStep::Suspend(value)),
@@ -282,13 +350,86 @@ where
         self.runtime.pending_agent()
     }
 
+    fn validate_transient(&self, value: T) -> Result<TurnData, GraphError> {
+        TurnData::fields(
+            value,
+            self.runtime
+                .chat_transient_validator(&self.input_boundaries)?,
+        )
+    }
+
+    /// Resupplies the original fields after restoring an unfinished typed turn.
+    /// Rejects absent requirements, duplicate supply and schema errors without advancing the VM.
+    pub fn restore_transient(&mut self, value: T) -> Result<(), GraphError> {
+        if self.turn_context.is_some()
+            || !transient::enabled::<T>()
+            || !self
+                .runtime
+                .active_chat_input(&self.input_boundaries)?
+                .is_some_and(|input| {
+                    input.get("requires_transient").and_then(Value::as_bool) == Some(true)
+                })
+        {
+            return Err(GraphError::ChatNotReady {
+                operation: "restore_transient",
+            });
+        }
+        self.turn_context = Some(self.validate_transient(value)?);
+        Ok(())
+    }
+
+    /// Resupplies reference data for an unfinished turn after snapshot restore.
+    /// Supply the original values for the same prompt. This fails at an idle boundary
+    /// or when the active turn already has reference data attached.
+    pub fn restore_turn_context(&mut self, context: ChatTurnContext) -> Result<(), GraphError> {
+        if self
+            .runtime
+            .chat_agent_payload(&self.input_boundaries)?
+            .get("chat_input")
+            .is_some()
+            || self.runtime.chat_ready(&self.input_boundaries)
+            || self.turn_context.is_some()
+        {
+            return Err(GraphError::ChatNotReady {
+                operation: "restore_turn_context",
+            });
+        }
+        self.turn_context = Some(TurnData::Reference(context));
+        Ok(())
+    }
+
+    /// Executes a request from this Chat with the current turn's reference data.
+    /// Use with manual stepping before passing the response to `resume_agent`.
+    pub async fn execute_agent(&self, request: &AgentRequest) -> AgentResponse {
+        let Some(pending) = self
+            .pending_agent()
+            .filter(|pending| pending.id() == request.id())
+        else {
+            return AgentResponse::new(
+                request.id(),
+                Err(AgentError::new(
+                    "execution",
+                    "request does not match this Chat's pending work",
+                )),
+            );
+        };
+        self.executor
+            .execute_prepared(pending, self.turn_context.as_ref())
+            .await
+    }
+
     /// Accepts a worker completion; next interprets its outcome and recorded acknowledgements.
     pub fn resume_agent(&mut self, response: AgentResponse) -> Result<(), GraphError> {
         self.runtime.resume_agent(response)
     }
 
     /// Accepts a typed value for an internal agent or tool suspension.
-    pub fn resume<T: Serialize>(&mut self, input: T) -> Result<(), GraphError> {
+    pub fn resume<U: Serialize>(&mut self, input: U) -> Result<(), GraphError> {
+        if self.runtime.chat_ready(&self.input_boundaries) {
+            return Err(GraphError::ChatNotReady {
+                operation: "resume",
+            });
+        }
         self.runtime.resume(input)
     }
 
@@ -298,7 +439,7 @@ where
             match self.next()? {
                 ChatStep::Continue => {}
                 ChatStep::Agent(request) => {
-                    let response = self.executor.execute(&request).await;
+                    let response = self.execute_agent(&request).await;
                     self.resume_agent(response)?;
                 }
                 ChatStep::Suspend(_) => return Err(GraphError::ChatSuspended),
@@ -310,10 +451,19 @@ where
     /// Rechecks persisted input separately from VM shape and frame-relationship validation.
     fn validate_restored_inputs(&self) -> Result<(), GraphError> {
         let validate = |value: &Value| -> Result<(), GraphError> {
-            let request: ChatRequest<I> = from_value(value.clone())
-                .map_err(|e| GraphError::SnapshotValidation(e.to_string()))?;
+            let payload = self.runtime.chat_agent_payload(&self.input_boundaries)?;
+            let request = if transient::enabled::<T>() {
+                transient::validate_fields(value, payload)
+                    .map_err(|e| GraphError::SnapshotValidation(e.to_string()))?;
+                let submission: Submission<I> = from_value(value.clone())
+                    .map_err(|e| GraphError::SnapshotValidation(e.to_string()))?;
+                submission.into_request()
+            } else {
+                from_value::<ChatRequest<I>>(value.clone())
+                    .map_err(|e| GraphError::SnapshotValidation(e.to_string()))?
+            };
             request
-                .validate(self.runtime.chat_agent_payload(&self.input_boundaries)?)
+                .validate(payload)
                 .map_err(|e| GraphError::SnapshotValidation(e.to_string()))?;
             Ok(())
         };

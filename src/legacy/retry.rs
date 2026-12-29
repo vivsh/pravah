@@ -65,7 +65,7 @@ impl RetryConfig {
     }
 }
 
-/// Preserves the legacy broad provider/transport retry policy using Rath classifications.
+/// Preserves the legacy broad provider/transport retry policy using ModelCogs classifications.
 fn is_retryable(err: &ClientError) -> bool {
     matches!(
         err.kind(),
@@ -105,7 +105,11 @@ impl LlmBackend for RetryingClient {
         self.inner.options()
     }
 
-    async fn execute(&self, messages: &[Message]) -> Result<ClientResponse, ClientError> {
+    async fn execute(
+        &self,
+        messages: &[Message],
+        _headers: &http::HeaderMap,
+    ) -> Result<ClientResponse, ClientError> {
         let mut attempt = 0u32;
         loop {
             match self.inner.execute(messages).await {

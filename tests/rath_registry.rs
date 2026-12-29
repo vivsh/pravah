@@ -60,8 +60,10 @@ async fn configure(input: String, _: Context) -> Result<pravah::AgentConfig, Gra
 /// Cancelling asynchronous provider construction cannot commit a dispatch or alter history.
 #[tokio::test]
 async fn cancelled_construction_preserves_dispatch_snapshot() -> Result<(), TestError> {
-    let registry = ProviderRegistry::new()
-        .with_llm_factory(rath::Provider::External("pending".into()), PendingFactory)?;
+    let registry = ProviderRegistry::new().with_llm_factory(
+        modelcogs::Provider::External("pending".into()),
+        PendingFactory,
+    )?;
     let flow = pravah::compile(flow)?;
     let executor = flow
         .prepared()
@@ -93,8 +95,10 @@ async fn cancelled_construction_preserves_dispatch_snapshot() -> Result<(), Test
 #[tokio::test]
 async fn registry_chat_round_trip() -> Result<(), TestError> {
     let factory = ScriptedFactory::new().then_output(serde_json::json!("first"));
-    let registry = ProviderRegistry::new()
-        .with_llm_factory(rath::Provider::External("scripted".into()), factory.clone())?;
+    let registry = ProviderRegistry::new().with_llm_factory(
+        modelcogs::Provider::External("scripted".into()),
+        factory.clone(),
+    )?;
     let mut chat = Chat::builder::<String, String>()
         .model("scripted:///test")
         .state(7u32)
@@ -106,8 +110,10 @@ async fn registry_chat_round_trip() -> Result<(), TestError> {
     );
     let snapshot = serde_json::from_slice(&serde_json::to_vec(&chat.snapshot()?)?)?;
     let next = ScriptedFactory::new().then_output(serde_json::json!("second"));
-    let registry = ProviderRegistry::new()
-        .with_llm_factory(rath::Provider::External("scripted".into()), next.clone())?;
+    let registry = ProviderRegistry::new().with_llm_factory(
+        modelcogs::Provider::External("scripted".into()),
+        next.clone(),
+    )?;
     let mut restored = Chat::builder::<String, String>()
         .model("scripted:///test")
         .restore::<u32>(snapshot, Context::default().with_providers(registry))?;

@@ -12,7 +12,7 @@ fn completed_history_and_summary_only_sessions_are_valid() -> Result<(), GraphEr
         SUMMARY_AGENT_ID,
         Message::new(
             Role::System,
-            "<pravah_working_memory>\nremember\n</pravah_working_memory>".into(),
+            "<pravah_working_memory>\nremember\n</pravah_working_memory>",
         ),
     );
     history.validate_import()?;

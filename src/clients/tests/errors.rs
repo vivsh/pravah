@@ -1,7 +1,7 @@
 use crate::Context;
 use crate::clients::{Attachment, ClientError, ErrorKind, Message, Provider, materialize_messages};
 
-/// Rath diagnostics remain inspectable through Pravah's client namespace without a wrapper.
+/// ModelCogs diagnostics remain inspectable through Pravah's client namespace without a wrapper.
 #[test]
 fn structured_error_metadata_and_causes_are_accessible() {
     let error = ClientError::new(ErrorKind::Transport, "request failed")

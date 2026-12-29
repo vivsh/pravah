@@ -183,12 +183,16 @@ impl LlmBackend for Model {
     fn options(&self) -> &ClientOptions {
         &self.options
     }
-    async fn execute(&self, messages: &[Message]) -> Result<ClientResponse, ClientError> {
+    async fn execute(
+        &self,
+        messages: &[Message],
+        _headers: &http::HeaderMap,
+    ) -> Result<ClientResponse, ClientError> {
         assert!(!messages.is_empty());
         self.calls.fetch_add(1, Ordering::SeqCst);
         Ok(ClientResponse::new(
             Provider::OpenAi,
-            ClientOutput::Output(serde_json::json!("answer")),
+            ClientOutput::Json(serde_json::json!("answer")),
         ))
     }
 }

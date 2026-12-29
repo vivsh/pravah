@@ -36,8 +36,8 @@ ordinary [agent APIs](clients.md). Controllers receive `AgentLoop<I>` with the
 original typed input, not its JSON rendering or request envelope.
 Provider-specific options use `.provider_config(...)`.
 
-Both construction paths have fixed types `Chat<I, O, S>`. Pass `I` directly to
-`send` or `send_with_key`, or wrap it in `ChatRequest<I>` for per-invocation options.
+The full type is `Chat<I, O, S, T>`. State `S` and transient context `T` default to `()`. Pass `I` directly to
+`send` or `send_with_key`, or wrap it in `ChatRequest<I, T>` for per-invocation options.
 String chats also accept `&str`; no `.into()` is needed.
 
 `ChatRequest::from(input)` only moves the input; it performs no serialization and
@@ -49,7 +49,7 @@ Builder chats render inputs as JSON text at activation: structs become JSON
 objects and strings include JSON quoting and escapes. The original typed input
 remains available to controllers and durable execution. To customize the user
 message, preserve a configured key, or add attachments, use a function-defined
-agent. Rath `Message` is not a special input bypass for a typed chat.
+agent. ModelCogs `Message` is not a special input bypass for a typed chat.
 
 `send` validates explicit tool selections and resource references and converts the
 submission before accepting the turn. Such failures leave the chat ready for a
@@ -57,9 +57,9 @@ corrected submission. Message rendering, configuration, resource existence and
 authorization are checked during activation; failures after acceptance leave an
 unfinished turn, not a silently retried chat.
 
-- `.memory(text)` replaces configured memory for this invocation and remains outside message
-  history. Omitting it preserves `AgentConfig.memory`, not the previous request's override. Resolved
-  memory can still be present in execution snapshots; do not treat it as secret storage.
+- `.transient(value)` supplies application-defined fields when the builder declares
+  a transient type. For plain text or existing conversations, see the
+  [two text options](#existing-text-context).
 - `.tools(["search_request"])` selects from declared candidate tools. Omission
   preserves the configured filter (all candidates for a builder); an empty list enables none. Names must be unique and
   known. Tools are exposed in declaration order, subject to controller decisions
@@ -70,7 +70,134 @@ unfinished turn, not a silently retried chat.
 Scalar builder setters replace previous values. Invalid/repeated budgets,
 duplicate tools, repeated controllers and missing models fail at build or restore.
 Pravah's turn budget is not an exact context-token budget; provider output caps
-are forwarded through Rath and remain provider-dependent.
+are forwarded through ModelCogs and remain provider-dependent.
+
+### Turn Context and Recovery
+
+Use typed fields for new object-based builder chats. Give lasting input and
+per-turn data their own Rust types. Field names are the ones Serde writes.
+
+```rust
+#[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+struct Question { text: String }
+
+#[derive(serde::Serialize, schemars::JsonSchema)]
+struct Scene { memories: Vec<String>, environment: String }
+
+let conversation = || Chat::builder::<Question, String>()
+    .model("openai:///gpt-5")
+    .instructions("Use memories and environment as reference data.")
+    .transient::<Scene>()
+    .input_schema(true);
+
+let mut chat = conversation().build(ctx)?;
+let input = Question { text: "Where should we wait?".into() };
+let scene = Scene {
+    memories: vec!["The station café closes early.".into()],
+    environment: "Heavy rain.".into(),
+};
+chat.send(ChatRequest::from(input).transient(scene)).await?;
+chat.send(Question { text: "Any alternatives?".into() }).await?;
+```
+
+The first dispatch sends one JSON object, with no wrapper.
+
+```json
+{"text":"Where should we wait?","memories":["The station café closes early."],"environment":"Heavy rain."}
+```
+
+History and controllers see only the original question. The fields stay on the
+current user message for tool follow-ups and streaming. Nested agents do not
+inherit them. Use `CompactionRequest::protected()` for admission and trim only
+`committed()`. The next turn gets no context unless you supply it again.
+Snapshots and worker requests omit the supplied values. Models and tools can
+still echo data into their own saved responses.
+
+- Both types must declare fixed, disjoint top-level fields. Avoid open maps,
+  recursive schemas and ambiguous root unions. Nested values are supported.
+  The transient type needs `Serialize + JsonSchema + Send + Sync + 'static`.
+- Serde controls omission and nulls. Supplying `{}` counts as supplying context.
+  Wrong fields or invalid values fail before a turn is accepted.
+- `.input_schema(true)` opts into a stable ModelCogs input hint. It includes
+  optional transient properties so ordinary messages still fit. Supplying a
+  context object requires it to satisfy its own complete schema. The hint also
+  works without transient fields, including for scalar input. It defaults off.
+- Restore with the same transient type and schema setting. Leave both options
+  off to restore snapshots made before this feature. Changing the definition
+  requires starting a new chat.
+
+Keep the original data available outside Pravah if recovery is needed. After
+restoring an unfinished turn that supplied context, attach it once before
+executing the next generation.
+
+```rust
+let mut chat = conversation().restore::<()>(snapshot, fresh_ctx)?;
+chat.restore_transient(original_scene)?;
+// If the turn is waiting on a tool or human, call chat.resume(reply)? too.
+```
+
+Use `chat.execute_agent(&request).await` for manual execution. Missing fields
+leave the request pending. Delivering the rejection returns
+`GraphError::MissingTransientContext`. Resupply the fields and execute the same
+request. A recorded completion can be delivered without re-executing it.
+Pravah validates the supplied shape but cannot verify equality with omitted data.
+See [detached workers](agent_execution.md#transient-chat-fields).
+
+### Existing Text Context
+
+The earlier `.memory(text)` and `.environment(text)` options remain available
+on ordinary and function-defined chats. Keep using these with existing
+definitions. Do not mix them with typed transient fields or the input hint.
+When either section is nonblank, the current user message has this shape:
+
+```json
+{
+  "input": {"question": "Where should we wait?"},
+  "reference_data": {
+    "memory": "The station café closes early.",
+    "environment": "Heavy rain at the station."
+  }
+}
+```
+
+Pravah preserves valid JSON under `input`. If a custom configure callback sends
+text that does not parse as JSON, Pravah encodes it as a JSON string. Blank
+sections are omitted. With neither section,
+Pravah sends the original message shape. Treat the two sections as reference data
+in your agent instructions. If you configure a provider-side input schema for the
+whole user message, describe the wrapper and place your original schema under `input`.
+
+The same user message carries both sections through tool follow-ups. Compactors
+see the rendered message through `CompactionRequest::protected()`. Count that
+copy for admission and summarize only `committed()` history. An application
+that trims history inside typed input should edit the relevant field under `input`
+and preserve `reference_data`.
+
+Pravah saves the original user message. These options are excluded from
+`ChatRequest` serialization, history entries, worker requests, and snapshots.
+They are sent to the model, whose own output can still quote them.
+`ChatRequest::memory(...)` used to override preamble memory and persist in the
+checkpoint. Use `AgentConfig::memory(...)` for deliberate checkpointed preamble
+memory. Existing snapshots with legacy memory retain their original behavior.
+
+Use `chat.execute_agent(&request).await` during manual stepping to apply the
+active turn's data. When restoring an unfinished turn into a new Chat, restore
+its context before executing the next pending or newly emitted request.
+
+```rust
+use pravah::ChatTurnContext;
+
+chat.restore_turn_context(ChatTurnContext {
+    memory: Some(original_recollections),
+    environment: Some(original_environment),
+})?;
+// If the turn suspended for input, supply it through chat.resume(...) as usual.
+```
+
+For external workers, pass the same data out of band to
+`AgentExecutor::execute_with_turn_context` or `execute_stream_with_turn_context`
+for the originating turn. Without resupply, a restored turn sends the original
+message without the transient sections.
 
 Configure everything before the terminal `.build(ctx)?` call:
 
@@ -128,7 +255,7 @@ keyed messages, state, and JSON restoration.
 ## Stream a reply
 
 Keep `send` for ordinary responses. Use `send_stream` or `send_stream_with_key`
-when the selected Rath backend supports streaming:
+when the selected ModelCogs backend supports streaming:
 
 ```rust
 use pravah::clients::LlmEvent;
@@ -229,7 +356,7 @@ let message = Message::user(question.text).with_key(question.key);
 
 This works for Chat and explicit graph workflows. The key is available as
 `entry.message.key` to history stores and preparation policies and survives
-snapshot restoration. Rath excludes it from provider requests and token counts.
+snapshot restoration. ModelCogs excludes it from provider requests and token counts.
 Pravah-generated assistant messages, tool calls, tool results, and summaries
 have no application key. A key does not enable deduplication or automatic retry.
 
@@ -283,7 +410,7 @@ method. If an agent controller or child tool suspends, `send` returns
 `submit`, `next`, `resume`, and `resume_agent` methods when the application owns orchestration;
 see [agent worker delivery](agent_execution.md).
 
-Client creation and execution failures from either send method retain portable Rath
+Client creation and execution failures from either send method retain portable ModelCogs
 diagnostics. Use `error.agent_error()` or match `GraphError::AgentFailed { source }`;
 see [client error inspection](clients.md#inspect-client-errors).
 Async sends accept the same portable completion used by external workers.
@@ -313,7 +440,7 @@ chat retains one runtime across turns; callers do not need to operate the
 stepwise execution loop directly.
 
 Provider clients come from the session-bound `Context`. `Context::default()`
-uses Rath's built-in providers, while `Context::with_providers`
+uses ModelCogs's built-in providers, while `Context::with_providers`
 installs an application-owned `ProviderRegistry`. A chat uses the same context for
 every turn until it is snapshotted and restored with a new context.
 
@@ -370,7 +497,7 @@ let mut chat = Chat::builder::<String, String>()
     .build(ctx)?;
 ```
 
-`definition` is Rath's `ToolDefinition`, with the model-facing alias, description
+`definition` is ModelCogs's `ToolDefinition`, with the model-facing alias, description
 and canonical input schema. `operation` is an application-owned trusted binding;
 it stays outside model-controlled arguments. The proxy uses `Context` to obtain
 the application's service, current-user credentials and permissions. The same
@@ -405,7 +532,7 @@ Named budgets work in `AgentConfig` too, sharing identity with typed budgets.
 Duplicate names, reserved `__rath_final_output`, zero/unknown/duplicate budgets and
 invalid schemas fail at the applicable build/activation boundary.
 
-Pravah passes the canonical input schema to Rath and enforces it locally. Rath's
+Pravah passes the canonical input schema to ModelCogs and enforces it locally. ModelCogs's
 provider-specific presentation can impose stricter requirements or lose assertions;
 this API does not guarantee equivalent provider support for every admitted schema.
 Tool output schemas do not become the model's final-answer schema.

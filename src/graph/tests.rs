@@ -2214,7 +2214,7 @@ impl EdgeScriptedFactory {
             .responses
             .push_back(Ok(ClientResponse::new(
                 Provider::OpenAi,
-                ClientOutput::Output(value),
+                ClientOutput::Json(value),
             )));
         self
     }
@@ -2271,7 +2271,11 @@ impl LlmBackend for EdgeScriptedClient {
         &self.options
     }
 
-    async fn execute(&self, messages: &[Message]) -> Result<ClientResponse, ClientError> {
+    async fn execute(
+        &self,
+        messages: &[Message],
+        _headers: &http::HeaderMap,
+    ) -> Result<ClientResponse, ClientError> {
         let mut inner = self.inner.lock().unwrap_or_else(|err| err.into_inner());
         inner.calls.push(messages.to_vec());
         match inner.responses.pop_front() {

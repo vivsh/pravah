@@ -53,7 +53,7 @@ pub use agent::{
 };
 pub use agent_request::{AgentError, AgentExecutor, AgentRequest, AgentResponse, DynAgentHandler};
 pub use builder::UntypedGraphBuilder;
-pub use chat::{Chat, ChatBuilder, ChatRequest, ChatStep, ChatTurn};
+pub use chat::{Chat, ChatBuilder, ChatRequest, ChatStep, ChatTurn, ChatTurnContext};
 pub use diagram::GraphDiagram;
 pub use error::{AgentClientOperation, GraphError};
 pub use ids::{EdgeId, HandlerKey, MarkId, NodeId, VarId};

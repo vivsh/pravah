@@ -86,8 +86,17 @@ impl pravah::Compactor for VerifyOptions {
             .iter()
             .any(|entry| entry.message.key.as_deref() == Some("explicit"));
         let preamble = request.options().preamble.as_deref().unwrap_or_default();
-        assert_eq!(preamble.contains("override-memory"), explicit);
-        assert_eq!(preamble.contains("configured-memory"), !explicit);
+        assert!(!preamble.contains("override-memory"));
+        assert!(preamble.contains("configured-memory"));
+        let user = &request.protected()[0].message;
+        if explicit {
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(&user.content).unwrap(),
+                serde_json::json!({"input":"question", "reference_data":{"memory":"override-memory"}})
+            );
+        } else {
+            assert_eq!(user.content, "question");
+        }
         assert_eq!(request.options().tools.len(), usize::from(explicit));
         Ok(pravah::CompactionResult::default())
     }

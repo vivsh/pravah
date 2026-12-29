@@ -12,6 +12,8 @@ mod model_resolver;
 mod recovery;
 #[path = "chat_builder/tools.rs"]
 mod tools;
+#[path = "chat_builder/turn_context.rs"]
+mod turn_context;
 
 #[derive(Debug, thiserror::Error)]
 enum TestError {

@@ -123,7 +123,11 @@ impl LlmBackend for RateLimitingClient {
         self.inner.options()
     }
 
-    async fn execute(&self, messages: &[Message]) -> Result<ClientResponse, ClientError> {
+    async fn execute(
+        &self,
+        messages: &[Message],
+        _headers: &http::HeaderMap,
+    ) -> Result<ClientResponse, ClientError> {
         self.bucket.acquire().await;
         self.inner.execute(messages).await
     }

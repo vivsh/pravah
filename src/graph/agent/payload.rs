@@ -4,6 +4,12 @@ use super::{
     from_value,
 };
 
+pub(super) fn has_json_tools(payload: &Value) -> bool {
+    let version = payload.get("version").and_then(Value::as_u64);
+    version == Some(u64::from(JSON_PAYLOAD_VERSION))
+        || version == Some(u64::from(super::JSON_CHAT_PAYLOAD_VERSION))
+}
+
 /// Operation-local execution metadata, never retained in a handler or checkpoint.
 /// Names and configure data borrow the immutable graph; provider metadata is decoded locally.
 pub(super) struct AgentPayloadView<'a> {
@@ -35,9 +41,36 @@ impl<'a> AgentPayloadView<'a> {
         })
     }
 
+    pub(super) fn required_transient_schema(
+        &self,
+        input: &Value,
+    ) -> Result<Option<&'a Value>, GraphError> {
+        let Some(schema) = crate::graph::chat::transient_schema(self.raw) else {
+            return Ok(None);
+        };
+        let required = input
+            .get("requires_transient")
+            .and_then(Value::as_bool)
+            .ok_or_else(|| {
+                GraphError::AgentRequestValidation("missing transient requirement".into())
+            })?;
+        Ok(required.then_some(schema))
+    }
+
     /// Borrows the authored schema for sharing with the durable generation request.
     pub(super) fn output_schema(&self) -> &Value {
         self.output_schema
+    }
+}
+
+impl super::AgentPayload {
+    pub(crate) fn set_chat_input(&mut self, contract: crate::graph::chat::ChatInputContract) {
+        self.version = if self.version == JSON_PAYLOAD_VERSION {
+            super::JSON_CHAT_PAYLOAD_VERSION
+        } else {
+            super::CHAT_PAYLOAD_VERSION
+        };
+        self.chat_input = Some(contract);
     }
 }
 
@@ -96,7 +129,17 @@ fn configuration_data(payload: &Value) -> Result<Option<ConfigurationData>, Grap
 /// Keeps version and handler-identity rejection explicit even for direct handler invocations.
 pub(super) fn validate_identity(payload: &Value) -> Result<&str, GraphError> {
     let version = decode_field::<u32>(payload, "version")?;
-    if version != PAYLOAD_VERSION && version != JSON_PAYLOAD_VERSION {
+    let chat = matches!(
+        version,
+        super::CHAT_PAYLOAD_VERSION | super::JSON_CHAT_PAYLOAD_VERSION
+    );
+    if chat != payload.get("chat_input").is_some()
+        || (chat
+            && !payload.get("chat_input").is_some_and(|contract| {
+                contract.get("transient_schema").is_some() || contract.get("model_schema").is_some()
+            }))
+        || (!chat && version != PAYLOAD_VERSION && version != JSON_PAYLOAD_VERSION)
+    {
         return Err(GraphError::UnsupportedVersion {
             format: "agent payload",
             got: version,

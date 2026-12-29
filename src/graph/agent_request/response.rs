@@ -68,7 +68,23 @@ pub struct AgentResponse {
     pub(crate) compaction: Option<(String, CompactionResult)>,
 }
 
+const MISSING_TRANSIENT: &str = "pravah.missing_transient";
+
 impl AgentResponse {
+    pub(super) fn missing_transient(id: Uuid) -> Self {
+        Self::new(
+            id,
+            Err(AgentError::new(MISSING_TRANSIENT, "missing transient data")),
+        )
+    }
+
+    pub(crate) fn is_missing_transient(&self) -> bool {
+        matches!(&self.outcome, Err(error) if error.code() == MISSING_TRANSIENT)
+            && self.loaded.is_none()
+            && self.compaction.is_none()
+            && self.persisted_through.is_none()
+    }
+
     /// Creates a worker completion without history acknowledgements.
     pub fn new(id: Uuid, outcome: Result<Value, AgentError>) -> Self {
         Self {

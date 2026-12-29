@@ -844,6 +844,7 @@ where
             Arc::clone(&self.state),
             self.edge,
             build(Agent::root()),
+            None,
         ))
     }
 }

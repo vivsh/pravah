@@ -38,7 +38,11 @@ impl LlmBackend for FlakyClient {
         OPTS.get_or_init(crate::clients::ClientOptions::default)
     }
 
-    async fn execute(&self, _messages: &[Message]) -> Result<ClientResponse, ClientError> {
+    async fn execute(
+        &self,
+        _messages: &[Message],
+        _headers: &http::HeaderMap,
+    ) -> Result<ClientResponse, ClientError> {
         self.attempts.fetch_add(1, Ordering::SeqCst);
         let remaining = self.failures_left.load(Ordering::SeqCst);
         if remaining > 0 {
@@ -47,7 +51,7 @@ impl LlmBackend for FlakyClient {
         }
         Ok(ClientResponse::new(
             Provider::OpenAi,
-            ClientOutput::Output(serde_json::json!({ "ok": true })),
+            ClientOutput::Json(serde_json::json!({ "ok": true })),
         ))
     }
 }
@@ -82,14 +86,14 @@ async fn layers_compose() -> Result<(), ClientError> {
 
     let client = crate::clients::ProviderRegistry::new()
         .with_llm_factory(Provider::External("test".into()), factory)?
-        .llm("test:///test-model", ClientOptions::default())
+        .llm_with("test:///test-model", ClientOptions::default())
         .await?;
     let response = client
         .execute(&[Message::user("hi")])
         .await
         .expect("retry layer should recover the transient failure");
 
-    assert!(matches!(response.output, ClientOutput::Output(_)));
+    assert!(matches!(response.output, ClientOutput::Json(_)));
     assert_eq!(attempts.load(Ordering::SeqCst), 2);
     Ok(())
 }

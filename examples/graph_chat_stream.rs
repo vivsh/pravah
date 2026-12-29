@@ -42,15 +42,20 @@ impl LlmBackend for LocalModel {
         &self.options
     }
 
-    async fn execute(&self, _: &[Message]) -> Result<ClientResponse, ClientError> {
+    async fn execute(
+        &self,
+        _: &[Message],
+        _headers: &http::HeaderMap,
+    ) -> Result<ClientResponse, ClientError> {
         Ok(reply())
     }
 
     /// A real provider owns its transport; this local fixture supplies the same event contract.
-    async fn execute_stream<'a>(
+    async fn stream<'a>(
         &'a self,
         _: &[Message],
-    ) -> Result<rath::llm::LlmStream<'a>, ClientError> {
+        _headers: &http::HeaderMap,
+    ) -> Result<modelcogs::llm::LlmStream<'a>, ClientError> {
         let events = [
             LlmEvent::TextDelta {
                 text: "Small ".into(),
@@ -67,7 +72,7 @@ impl LlmBackend for LocalModel {
 fn reply() -> ClientResponse {
     ClientResponse::new(
         Provider::External("local".into()),
-        ClientOutput::Output(serde_json::json!("Small steps.")),
+        ClientOutput::Json(serde_json::json!("Small steps.")),
     )
 }
 

@@ -1,15 +1,17 @@
 use super::*;
 use futures::{StreamExt, stream};
+use modelcogs::llm::LlmStream;
 use pravah::clients::{
     Client, ClientError, ClientOptions, ClientOutput, ClientResponse, ErrorKind, LlmBackend,
     Message, ModelUrl, ProviderFactory, ProviderRegistry, TokenUsage, ToolCall,
 };
-use rath::llm::LlmStream;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[derive(Clone, Copy)]
 pub(super) enum Mode {
     Complete,
+    TurnContext,
+    TypedContext,
     ToolRound,
     StartupFailure,
     FailureAfterProgress,
@@ -47,7 +49,7 @@ struct Model {
 pub(super) fn context(mode: Mode, stats: Arc<Stats>) -> Result<Context, GraphError> {
     let providers = ProviderRegistry::new()
         .with_llm_factory(
-            rath::Provider::External("test".into()),
+            modelcogs::Provider::External("test".into()),
             Factory { mode, stats },
         )
         .map_err(|source| GraphError::AgentClient {
@@ -80,16 +82,46 @@ impl LlmBackend for Model {
     fn options(&self) -> &ClientOptions {
         &self.options
     }
-    async fn execute(&self, _: &[Message]) -> Result<ClientResponse, ClientError> {
+    async fn execute(
+        &self,
+        _: &[Message],
+        _headers: &http::HeaderMap,
+    ) -> Result<ClientResponse, ClientError> {
         self.stats.ordinary.fetch_add(1, Ordering::SeqCst);
         Ok(answer())
     }
     /// Records startup and poll boundaries while validating the subsequent tool surface.
-    async fn execute_stream<'a>(
+    async fn stream<'a>(
         &'a self,
         messages: &[Message],
+        _headers: &http::HeaderMap,
     ) -> Result<LlmStream<'a>, ClientError> {
         let turn = self.stats.starts.fetch_add(1, Ordering::SeqCst);
+        if matches!(self.mode, Mode::TypedContext) {
+            let user = messages
+                .iter()
+                .rfind(|m| matches!(m.role, pravah::clients::Role::User))
+                .expect("current user");
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(&user.content).expect("typed input"),
+                serde_json::json!({"topic":"sky","weather":"clear-356"})
+            );
+            assert!(self.options.input_schema.is_none());
+        }
+        if matches!(self.mode, Mode::TurnContext) {
+            let current = messages
+                .iter()
+                .rfind(|message| matches!(message.role, pravah::clients::Role::User));
+            let content = current
+                .map(|message| message.content.as_str())
+                .unwrap_or_default();
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(content).unwrap(),
+                serde_json::json!({
+                    "input": "question", "reference_data": {"memory": "stream-memory", "environment": "stream-environment"}
+                })
+            );
+        }
         if matches!(self.mode, Mode::StartupFailure) {
             return Err(failure());
         }
@@ -121,7 +153,7 @@ impl LlmBackend for Model {
 fn answer() -> ClientResponse {
     ClientResponse::new(
         Provider::OpenAi,
-        ClientOutput::Output(serde_json::json!("authoritative answer")),
+        ClientOutput::Json(serde_json::json!("authoritative answer")),
     )
     .with_usage(Some(TokenUsage::new().with_input(10).with_output(3)))
 }
@@ -138,7 +170,10 @@ fn events(mode: Mode, turn: usize) -> Vec<Result<LlmEvent, ClientError>> {
             name_delta: Some("lookup".into()),
             arguments_delta: "{".into(),
         }));
-    } else if matches!(mode, Mode::Complete | Mode::ToolRound) {
+    } else if matches!(
+        mode,
+        Mode::Complete | Mode::ToolRound | Mode::TurnContext | Mode::TypedContext
+    ) {
         events.push(Ok(LlmEvent::TextDelta {
             text: "text".into(),
         }));
@@ -176,9 +211,12 @@ fn terminal(mode: Mode, turn: usize) -> Option<Result<LlmEvent, ClientError>> {
                 calls: Vec::new(),
             },
         ),
-        Mode::WrongOutput => ClientResponse::new(
+        Mode::WrongOutput => {
+            ClientResponse::new(Provider::OpenAi, ClientOutput::Json(serde_json::json!(42)))
+        }
+        Mode::TurnContext | Mode::TypedContext => ClientResponse::new(
             Provider::OpenAi,
-            ClientOutput::Output(serde_json::json!(42)),
+            ClientOutput::Text("authoritative answer".into()),
         ),
         _ => answer(),
     };

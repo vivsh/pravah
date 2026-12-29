@@ -4,7 +4,7 @@ use crate::clients::{
     ProviderFactory,
 };
 use crate::clients::{ClientError, ClientOptions};
-use rath::llm::{TokenCount, TokenCountSource};
+use modelcogs::llm::{TokenCount, TokenCountSource};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Default contexts construct built-in clients without provider calls.
@@ -13,7 +13,7 @@ async fn context_installs_default_provider_registry() -> Result<(), ClientError>
     let context = Context::default();
     let client = context
         .providers()
-        .llm("ollama:///qwen3:8b", ClientOptions::default())
+        .llm_with("ollama:///qwen3:8b", ClientOptions::default())
         .await?;
     assert_eq!(client.model_url().model(), "qwen3:8b");
     Ok(())
@@ -53,16 +53,24 @@ impl LlmBackend for CountingBackend {
             source: TokenCountSource::Estimated,
         })
     }
-    async fn count_tokens(&self, _: &[Message]) -> Result<TokenCount, ClientError> {
+    async fn count_tokens(
+        &self,
+        _: &[Message],
+        _headers: &http::HeaderMap,
+    ) -> Result<TokenCount, ClientError> {
         Ok(TokenCount {
             input_tokens: 9,
             source: TokenCountSource::ProviderReported,
         })
     }
-    async fn execute(&self, _: &[Message]) -> Result<ClientResponse, ClientError> {
+    async fn execute(
+        &self,
+        _: &[Message],
+        _headers: &http::HeaderMap,
+    ) -> Result<ClientResponse, ClientError> {
         Ok(ClientResponse::new(
             self.url.provider().clone(),
-            ClientOutput::Output(serde_json::json!(self.calls.load(Ordering::SeqCst))),
+            ClientOutput::Json(serde_json::json!(self.calls.load(Ordering::SeqCst))),
         ))
     }
 }
@@ -78,11 +86,11 @@ async fn builtin_factory_preserves_url_option_precedence() -> Result<(), ClientE
     );
     let options = ClientOptions::default()
         .with_temperature(0.1)
-        .with_thinking(Some(ThinkingLevel::Low))
+        .with_thinking(ThinkingLevel::Low)
         .with_cache(CacheControl::Ephemeral5m);
     let client = context
         .providers()
-        .llm(
+        .llm_with(
             "anthropic:///recorded?temperature=0.8&thinking=high&cache=1h",
             options,
         )
@@ -104,7 +112,7 @@ async fn injected_client_outlives_context_and_retains_counting() -> Result<(), C
     );
     let client = context
         .providers()
-        .llm("openai:///recorded", ClientOptions::default())
+        .llm_with("openai:///recorded", ClientOptions::default())
         .await?;
     drop(context);
     assert!(weak.upgrade().is_some());
@@ -124,7 +132,7 @@ async fn injected_client_outlives_context_and_retains_counting() -> Result<(), C
         }
     );
     assert!(
-        matches!(client.execute(&messages).await?.output, ClientOutput::Output(value) if value == serde_json::json!(1))
+        matches!(client.execute(&messages).await?.output, ClientOutput::Json(value) if value == serde_json::json!(1))
     );
     let error = client
         .count_content_tokens("unsupported")
@@ -146,7 +154,7 @@ async fn unsupported_injected_capability_has_no_fallback() -> Result<(), ClientE
     let context = Context::default().with_providers(registry);
     let error = context
         .providers()
-        .llm("openai:///recorded", ClientOptions::default())
+        .llm_with("openai:///recorded", ClientOptions::default())
         .await
         .err()
         .ok_or_else(|| ClientError::new(ErrorKind::Validation, "expected unsupported LLM"))?;
@@ -165,10 +173,10 @@ async fn builtin_registry_replaces_injected_factory() -> Result<(), ClientError>
             ProviderRegistry::new()
                 .with_llm_factory(Provider::Ollama, CountingFactory(calls.clone()))?,
         )
-        .with_providers(ProviderRegistry::with_builtins());
+        .with_providers(ProviderRegistry::with_builtin_transports());
     let client = context
         .providers()
-        .llm("ollama:///recorded", ClientOptions::default())
+        .llm_with("ollama:///recorded", ClientOptions::default())
         .await?;
     assert_eq!(client.model_url().model(), "recorded");
     assert_eq!(calls.load(Ordering::SeqCst), 0);
@@ -179,16 +187,14 @@ async fn builtin_registry_replaces_injected_factory() -> Result<(), ClientError>
 #[tokio::test]
 async fn llm_override_preserves_embedding_dispatch() -> Result<(), ClientError> {
     let calls = Arc::new(AtomicUsize::new(0));
-    let registry = ProviderRegistry::with_builtins()
+    let registry = ProviderRegistry::with_builtin_transports()
         .with_llm_factory(Provider::Ollama, CountingFactory(calls.clone()))?;
     let context = Context::default().with_providers(registry);
     let providers = context.providers();
-    providers
-        .embeddings("ollama:///embedding", Default::default())
-        .await?;
+    providers.embeddings("ollama:///embedding").await?;
     assert_eq!(calls.load(Ordering::SeqCst), 0);
     let client = providers
-        .llm("ollama:///chat", ClientOptions::default())
+        .llm_with("ollama:///chat", ClientOptions::default())
         .await?;
     assert_eq!(client.model_url().model(), "chat");
     assert_eq!(calls.load(Ordering::SeqCst), 1);

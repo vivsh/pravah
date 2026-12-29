@@ -65,7 +65,11 @@ impl LlmBackend for ScriptedClient {
         &self.options
     }
 
-    async fn execute(&self, messages: &[Message]) -> Result<ClientResponse, ClientError> {
+    async fn execute(
+        &self,
+        messages: &[Message],
+        _headers: &http::HeaderMap,
+    ) -> Result<ClientResponse, ClientError> {
         let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         guard
             .calls
@@ -177,7 +181,7 @@ impl ProviderFactory<ClientOptions> for ScriptedFactory {
 
 /// Builds a structured-output test response.
 pub fn output_response(value: Value) -> ClientResponse {
-    ClientResponse::new(Provider::OpenAi, ClientOutput::Output(value))
+    ClientResponse::new(Provider::OpenAi, ClientOutput::Json(value))
 }
 
 /// Builds a tool-call test response without thought text.

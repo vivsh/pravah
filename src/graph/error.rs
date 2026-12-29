@@ -2,7 +2,7 @@ use thiserror::Error;
 
 use super::ids::{EdgeId, HandlerKey, NodeId, VarId};
 
-/// Graph boundary at which a Rath client failed, distinct from Rath's provider operation.
+/// Graph boundary at which a ModelCogs client failed, distinct from ModelCogs's provider operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AgentClientOperation {
     /// Creating a client from the invocation's resolved configuration.
@@ -23,6 +23,9 @@ impl std::fmt::Display for AgentClientOperation {
 #[derive(Debug, Error)]
 /// Error type for graph construction, validation, and VM execution failures.
 pub enum GraphError {
+    /// The pending generation needs its original out-of-band turn data.
+    #[error("restore transient context before executing this generation")]
+    MissingTransientContext,
     /// Application state is missing, has a different type, or fails validation.
     #[error("invalid application state: {0}")]
     ApplicationState(String),
@@ -145,12 +148,12 @@ pub enum GraphError {
     AgentClient {
         /// Whether client creation or model execution failed.
         operation: AgentClientOperation,
-        /// Original Rath error; bodies and diagnostic text may contain private content.
+        /// Original ModelCogs error; bodies and diagnostic text may contain private content.
         #[source]
         source: crate::clients::ClientError,
     },
 
-    /// The runtime rejected a client response, rather than receiving a Rath error.
+    /// The runtime rejected a client response, rather than receiving a ModelCogs error.
     #[error("agent response is invalid: {0}")]
     AgentResponseValidation(String),
 
@@ -245,7 +248,7 @@ impl GraphError {
             _ => None,
         }
     }
-    /// Borrows the original Rath error for client creation or execution failures.
+    /// Borrows the original ModelCogs error for client creation or execution failures.
     /// Returns None for runtime validation and the separate AgentOutputLimit error.
     /// Inspect response bodies explicitly; do not log private diagnostics by default.
     pub fn client_error(&self) -> Option<&crate::clients::ClientError> {

@@ -1,25 +1,34 @@
 use super::*;
-use pravah::{AgentDecision, AgentLoop, ChatRequest};
+use pravah::{Agent, AgentConfig, AgentDecision, AgentLoop};
 
-async fn control(_: AgentLoop<String>, _: Context) -> Result<AgentDecision, GraphError> {
+fn memory_agent(root: Agent<usize>) -> Agent<String> {
+    root.control(memory_control).configure(configure_memory)
+}
+
+async fn memory_control(_: AgentLoop<usize>, _: Context) -> Result<AgentDecision, GraphError> {
     Ok(AgentDecision::continue_())
 }
 
-/// Stops immediately before the first controller boundary, after configuration and history commit.
-async fn configured(memory: String) -> Result<Chat<String, String>, GraphError> {
-    let mut chat = builder().control(control).build(Context::default())?;
-    chat.submit(ChatRequest::from("question").memory(memory))?;
-    for _ in 0..1 {
-        loop {
-            match chat.next()? {
-                ChatStep::Continue => {}
-                ChatStep::Agent(fetch) => {
-                    let response = chat.executor().execute(&fetch).await;
-                    chat.resume_agent(response)?;
-                    break;
-                }
-                _ => return Err(GraphError::Invalid("expected setup hook".into())),
+async fn configure_memory(size: usize, _: Context) -> Result<AgentConfig, GraphError> {
+    Ok(
+        AgentConfig::new("test:///test", "Answer", Message::user("question"))
+            .memory("m".repeat(size)),
+    )
+}
+
+/// Stops immediately before the first controller boundary, after durable configuration.
+async fn configured(size: usize) -> Result<Chat<usize, String>, GraphError> {
+    let mut chat = Chat::new(memory_agent, Context::default())?;
+    chat.submit(size)?;
+    loop {
+        match chat.next()? {
+            ChatStep::Continue => {}
+            ChatStep::Agent(fetch) => {
+                let response = chat.execute_agent(&fetch).await;
+                chat.resume_agent(response)?;
+                break;
             }
+            _ => return Err(GraphError::Invalid("expected setup hook".into())),
         }
     }
     assert!(matches!(chat.next()?, ChatStep::Continue));
@@ -31,7 +40,7 @@ async fn configured(memory: String) -> Result<Chat<String, String>, GraphError> 
 async fn controller_transition_shares_large_configuration() -> Result<(), GraphError> {
     let mut measured = Vec::new();
     for size in [1, 100_000] {
-        let mut chat = configured("m".repeat(size)).await?;
+        let mut chat = configured(size).await?;
         let mut result = None;
         let counts = allocation_counter::measure(|| result = Some(chat.next()));
         assert!(matches!(result, Some(Ok(ChatStep::Agent(_)))));
@@ -62,15 +71,12 @@ fn corrupt_memory(value: &mut serde_json::Value) -> bool {
 /// Skipping repeated internal decoding never skips complete configuration validation on restore.
 #[tokio::test]
 async fn restore_rejects_malformed_shared_configuration() -> Result<(), GraphError> {
-    let chat = configured("memory".into()).await?;
+    let chat = configured(6).await?;
     let mut snapshot = serde_json::to_value(chat.snapshot()?).map_err(codec)?;
     assert!(corrupt_memory(&mut snapshot));
     let snapshot = serde_json::from_value(snapshot).map_err(codec)?;
     assert!(
-        builder()
-            .control(control)
-            .restore::<()>(snapshot, Context::default())
-            .is_err()
+        Chat::<usize, String>::from_snapshot(memory_agent, snapshot, Context::default()).is_err()
     );
     Ok(())
 }

@@ -92,7 +92,9 @@ impl CompactionRequest<'_> {
         self.committed
     }
 
-    /// Returns the current user input and its ongoing exchange, which cannot be changed.
+    /// Returns the current user input and its ongoing exchange, which cannot be evicted.
+    /// For Chat with transient reference data, the user entry is the dispatch copy.
+    /// Count this copy for admission. Build persisted summaries from `committed()`.
     pub fn protected(&self) -> &[&HistoryEntry] {
         self.protected
     }

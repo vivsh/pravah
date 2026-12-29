@@ -13,12 +13,13 @@ use std::{error::Error, future::Future, marker::PhantomData};
 /// Builds a graph-backed Chat retaining one keyed conversation without a configure callback.
 /// All settings except instructions are graph data and must match when restoring.
 /// New instructions apply only when an invocation has not committed configuration.
-pub struct ChatBuilder<I, O, S = ()> {
+pub struct ChatBuilder<I, O, S = (), T = ()> {
+    input_schema: bool,
     agent: Agent<I>,
     state: S,
     store: Option<Arc<dyn DynHistoryStore>>,
     compactor: Option<Arc<dyn DynCompactor>>,
-    _marker: PhantomData<fn() -> O>,
+    _marker: PhantomData<fn(T) -> O>,
 }
 
 impl Chat<(), ()> {
@@ -26,6 +27,7 @@ impl Chat<(), ()> {
     pub fn builder<I, O>() -> ChatBuilder<I, O> {
         ChatBuilder {
             agent: Agent::root(),
+            input_schema: false,
             state: (),
             store: None,
             compactor: None,
@@ -35,6 +37,27 @@ impl Chat<(), ()> {
 }
 
 impl<I, O, S> ChatBuilder<I, O, S> {
+    /// Declares the optional per-turn object merged into the current JSON user message.
+    /// Build and restore reject non-object inputs and overlapping serialized field names.
+    pub fn transient<T>(self) -> ChatBuilder<I, O, S, T> {
+        ChatBuilder {
+            agent: self.agent,
+            state: self.state,
+            store: self.store,
+            compactor: self.compactor,
+            input_schema: self.input_schema,
+            _marker: PhantomData,
+        }
+    }
+}
+
+impl<I, O, S, T> ChatBuilder<I, O, S, T> {
+    /// Includes the stable user-message schema in ModelCogs instructions. Defaults to false.
+    pub fn input_schema(mut self, enabled: bool) -> Self {
+        self.input_schema = enabled;
+        self
+    }
+
     /// Selects this Chat's conversation key, replacing any earlier value.
     /// Empty keys fail at build/restore; omission derives an isolated key from the execution UUID.
     pub fn key(mut self, key: impl Into<String>) -> Self {
@@ -44,9 +67,10 @@ impl<I, O, S> ChatBuilder<I, O, S> {
 
     /// Sets initial application state for a new chat, replacing any previous value or state type.
     /// State is converted only at build and lives exclusively in the runtime afterward.
-    pub fn state<T>(self, state: T) -> ChatBuilder<I, O, T> {
+    pub fn state<U>(self, state: U) -> ChatBuilder<I, O, U, T> {
         ChatBuilder {
             agent: self.agent,
+            input_schema: self.input_schema,
             state,
             store: self.store,
             compactor: self.compactor,
@@ -129,28 +153,35 @@ impl<I, O, S> ChatBuilder<I, O, S> {
     }
 
     /// Caps accepted calls for the canonical tool input identity; errors accumulate until build.
-    pub fn tool_budget<T: JsonSchema>(mut self, calls: u32) -> Self {
-        self.agent = self.agent.tool_budget::<T>(calls);
+    pub fn tool_budget<U: JsonSchema>(mut self, calls: u32) -> Self {
+        self.agent = self.agent.tool_budget::<U>(calls);
         self
     }
 }
 
-impl<I, O, S> ChatBuilder<I, O, S>
+impl<I, O, S, T> ChatBuilder<I, O, S, T>
 where
+    T: Serialize + JsonSchema + Send + Sync + 'static,
     I: 'static + Serialize + DeserializeOwned + JsonSchema + Send + Sync,
     O: 'static + Serialize + DeserializeOwned + JsonSchema + Send + Sync,
     S: 'static + Serialize + DeserializeOwned + JsonSchema + Send + Sync,
 {
     /// Validates and initializes a snapshot-ready chat without external calls or history writes.
     /// Consumes configuration, moving initial state and services into their existing owners.
-    pub fn build(self, ctx: Context) -> Result<Chat<I, O, S>, GraphError> {
-        let chat = Chat::from_definition(self.agent.build_checked()?, self.state, ctx)?;
+    pub fn build(self, ctx: Context) -> Result<Chat<I, O, S, T>, GraphError> {
+        let chat = Chat::from_definition(
+            self.agent.build_checked()?,
+            self.state,
+            ctx,
+            self.input_schema,
+        )?;
         Ok(attach_services(chat, self.store, self.compactor))
     }
 }
 
-impl<I, O> ChatBuilder<I, O>
+impl<I, O, T> ChatBuilder<I, O, (), T>
 where
+    T: Serialize + JsonSchema + Send + Sync + 'static,
     I: 'static + Serialize + DeserializeOwned + JsonSchema + Send + Sync,
     O: 'static + Serialize + DeserializeOwned + JsonSchema + Send + Sync,
 {
@@ -158,21 +189,30 @@ where
     /// Does not step, resolve resources, or replace committed configuration.
     /// Configure services beforehand. State comes exclusively from the snapshot;
     /// restoration is unavailable on builders carrying non-unit initial state.
-    pub fn restore<S>(self, snapshot: Snapshot, ctx: Context) -> Result<Chat<I, O, S>, GraphError>
+    pub fn restore<S>(
+        self,
+        snapshot: Snapshot,
+        ctx: Context,
+    ) -> Result<Chat<I, O, S, T>, GraphError>
     where
         S: 'static + Serialize + DeserializeOwned + JsonSchema + Send + Sync,
     {
-        let chat = Chat::restore_definition(self.agent.build_checked()?, snapshot, ctx)?;
+        let chat = Chat::restore_definition(
+            self.agent.build_checked()?,
+            snapshot,
+            ctx,
+            self.input_schema,
+        )?;
         Ok(attach_services(chat, self.store, self.compactor))
     }
 }
 
 /// Attaches runtime-only services without duplicating declaration settings or history ownership.
-fn attach_services<I, O, S>(
-    mut chat: Chat<I, O, S>,
+fn attach_services<I, O, S, T>(
+    mut chat: Chat<I, O, S, T>,
     store: Option<Arc<dyn DynHistoryStore>>,
     compactor: Option<Arc<dyn DynCompactor>>,
-) -> Chat<I, O, S> {
+) -> Chat<I, O, S, T> {
     chat.runtime
         .enable_chat_history(store.is_some(), compactor.is_some());
     chat.executor.store = store;

@@ -98,6 +98,10 @@ pub(super) fn compile_nodes(
                 payload: Arc::new(payload.clone()),
                 children: Arc::from(children.continuation.clone().into_boxed_slice()),
                 output_validator: crate::graph::agent::prepare_output_validator(payload)?,
+                transient_validator: crate::graph::chat::transient_schema(payload)
+                    .map(crate::graph::chat::compile_transient)
+                    .transpose()?
+                    .map(Arc::new),
             },
             NodeKind::Suspend { payload, .. } => CompiledNodeKind::Suspend {
                 payload: Arc::new(payload.clone()),

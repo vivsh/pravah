@@ -3,13 +3,13 @@ use crate::graph::chat::ChatRequest;
 
 impl<T> Agent<T> {
     /// Unwraps Chat's durable submission without changing application callback types.
-    pub(crate) fn for_chat(mut self) -> Self {
+    pub(crate) fn for_chat(mut self, typed: bool) -> Self {
         if let Some(configure) = self.definition.configure.as_mut() {
             let original = Arc::clone(&configure.call);
             configure.call = Arc::new(move |value, data, execution_id, ctx| {
                 let original = Arc::clone(&original);
                 async move {
-                    let request = ChatRequest::decode(&value)
+                    let request = ChatRequest::decode(&value, typed)
                         .map_err(|e| GraphError::AgentConfigValidation(e.to_string()))?;
                     let mut config = original(request.input, data, execution_id, ctx).await?;
                     if config.key.is_none() {
@@ -32,16 +32,16 @@ impl<T> Agent<T> {
                 .boxed()
             });
         }
-        self.unwrap_chat_controller();
+        self.unwrap_chat_controller(typed);
         self
     }
 
     /// Keeps controller observations typed over the invocation input, not the Chat envelope.
-    fn unwrap_chat_controller(&mut self) {
+    fn unwrap_chat_controller(&mut self, typed: bool) {
         if let Some(controller) = self.definition.controller.as_mut() {
             let original = Arc::clone(&controller.call);
             controller.call = Arc::new(move |mut data, ctx| {
-                let input = ChatRequest::decode(&data.input);
+                let input = ChatRequest::decode(&data.input, typed);
                 match input {
                     Ok(request) => {
                         data.input = request.input;

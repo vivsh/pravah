@@ -563,13 +563,15 @@ fn build_reply(text: &str, usage: Option<TokenUsage>) -> Message {
 fn decode_client_output<Output: ChatType>(
     output: ClientOutput,
 ) -> Result<DecodedOutput<Output>, ChatError> {
-    match output {
-        ClientOutput::Output(value) => Ok(DecodedOutput {
-            reply_content: Output::history_content(&value)?,
-            output: Output::decode_output(value)?,
-        }),
-        ClientOutput::ToolCalls { .. } => Err(ChatError::ToolCallsNotSupported),
-    }
+    let value = match output {
+        ClientOutput::Json(value) => value,
+        ClientOutput::Text(text) => serde_json::Value::String(text),
+        ClientOutput::ToolCalls { .. } => return Err(ChatError::ToolCallsNotSupported),
+    };
+    Ok(DecodedOutput {
+        reply_content: Output::history_content(&value)?,
+        output: Output::decode_output(value)?,
+    })
 }
 
 #[cfg(test)]

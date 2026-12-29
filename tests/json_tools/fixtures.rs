@@ -58,8 +58,8 @@ pub(super) fn builder(catalogue: Value) -> ChatBuilder<String, String> {
             for record in catalogue.as_array().expect("catalogue") {
                 let operation = record["operation"].as_str().expect("operation").to_owned();
                 let definition = ToolDefinition::new(
-                    record["alias"].as_str().expect("alias").into(),
-                    record["description"].as_str().expect("description").into(),
+                    record["alias"].as_str().expect("alias"),
+                    record["description"].as_str().expect("description"),
                     record["input_schema"].clone(),
                 );
                 tools = tools.json(

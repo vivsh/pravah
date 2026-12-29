@@ -224,7 +224,7 @@ impl AgentHandler {
     }
 }
 
-/// Classifies portable output-limit failures without fabricating a local Rath source.
+/// Classifies portable output-limit failures without fabricating a local ModelCogs source.
 fn delivered_error(payload: &Value, error: &AgentError) -> Result<GraphError, GraphError> {
     if error.code() == "rath"
         && error

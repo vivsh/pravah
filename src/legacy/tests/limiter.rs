@@ -112,7 +112,7 @@ async fn valid_limits_execute() -> Result<(), ClientError> {
         let client = factory.create(&url, ClientOptions::default()).await?;
         let response = client.execute(&[]).await?;
         assert!(
-            matches!(response.output, crate::clients::ClientOutput::Output(value)
+            matches!(response.output, crate::clients::ClientOutput::Json(value)
             if value == serde_json::json!(42))
         );
         assert_eq!(creations.load(Ordering::SeqCst), 1);

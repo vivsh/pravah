@@ -41,6 +41,26 @@ An accepted outcome survives processing errors and restoration without being
 dispatched again. Invalid identities, duplicate deliveries and malformed
 acknowledgements are rejected without mutation.
 
+## Transient Chat fields
+
+For a typed Chat, pass the original context separately to the worker only
+when the generation requests it. Use the same values for tool follow-ups.
+
+```rust
+let response = if request.requires_transient() {
+    executor.execute_with_transient(&request, &scene).await?
+} else {
+    executor.execute(&request).await
+};
+```
+
+Use `execute_stream_with_transient(&request, &scene, on_event)` for streaming.
+Invalid data fails before persistence, compaction or model execution. Calling
+the ordinary executor on a marked request returns a missing-context rejection.
+Do not save that rejection as a completion. The pending request retains its ID.
+If a real completion has already been recorded, deliver it directly.
+See [Chat recovery](chat.md#turn-context-and-recovery).
+
 ## Independent workers and routing
 
 Retain `workflow.prepared().executor(ctx)` after dropping the workflow, or use
@@ -64,7 +84,7 @@ when persistence is enabled. Workers never save an unaccepted model proposal.
 See [history usage](history.md) for policy and store contracts.
 
 Workers may use `executor.execute_stream(&request, on_event).await` to publish
-provisional Rath progress, then deliver the returned completion in the same way.
+provisional ModelCogs progress, then deliver the returned completion in the same way.
 The VM remains synchronous; progress is not a new Step or snapshot field.
 See [streaming workers](clients.md#streaming-with-an-independent-worker) for
 callback, failure and cancellation rules.

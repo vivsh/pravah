@@ -101,6 +101,7 @@ enum CompiledNodeKind {
         payload: Arc<Value>,
         children: Arc<[usize]>,
         output_validator: Option<Arc<jsonschema::Validator>>,
+        transient_validator: Option<Arc<jsonschema::Validator>>,
     },
     Suspend {
         payload: Arc<Value>,

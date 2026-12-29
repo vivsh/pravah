@@ -798,16 +798,16 @@ impl FlowGraph {
             "LLM dispatch"
         );
 
-        let options = ClientOptions::default()
-            .with_provider_config_opt(node.provider_config.clone())
+        let mut options = ClientOptions::default()
             .with_input_schema(node.input_schema.clone())
             .with_tools(defs)
             .with_tool_choice(tool_choice)
             .with_name(agent_name.clone())
             .with_output_schema(node.output_schema.clone())
             .with_preamble(preamble.to_owned());
+        options.provider_config.clone_from(&node.provider_config);
 
-        let client = factory.llm(&node.model, options).await.map_err(|e| {
+        let client = factory.llm_with(&node.model, options).await.map_err(|e| {
             tracing::error!(agent = %agent_name, error = %e, "LLM client creation failed");
             AgentError::LlmFailed {
                 agent: agent_name.clone(),
@@ -871,30 +871,9 @@ impl FlowGraph {
         );
 
         let usage = response.usage;
-
-        match response.output {
-            ClientOutput::Output(val) => {
-                tracing::info!(agent = %agent_name, has_usage = usage.is_some(), "agent produced output");
-                let content = serde_json::to_string(&val).map_err(AgentError::Serialize)?;
-                let msg = if let Some(usage) = usage {
-                    Message::assistant(content).with_usage(usage)
-                } else {
-                    Message::assistant(content)
-                };
-                record_history(store, history, session_id, &agent_name, msg).await?;
-
-                states.last_step_was_effect = true;
-                states.remove_agent_state(node.id);
-                if !states.set_state(node.exit, val, Some(node.id)) {
-                    return Err(FlowError::Internal {
-                        handler: "dispatch_agent",
-                        detail: "Output: frame stack empty on set_state".into(),
-                    });
-                }
-
-                Ok(FlowStep::Continue)
-            }
-
+        let value = match response.output {
+            ClientOutput::Json(value) => value,
+            ClientOutput::Text(text) => serde_json::Value::String(text),
             ClientOutput::ToolCalls {
                 text: thought,
                 calls,
@@ -988,9 +967,24 @@ impl FlowGraph {
                     states.reinsert_state(node.id);
                 }
 
-                Ok(FlowStep::Continue)
+                return Ok(FlowStep::Continue);
             }
+        };
+        tracing::info!(agent = %agent_name, has_usage = usage.is_some(), "agent produced output");
+        let content = serde_json::to_string(&value).map_err(AgentError::Serialize)?;
+        let mut message = Message::assistant(content);
+        message.usage = usage;
+        record_history(store, history, session_id, &agent_name, message).await?;
+
+        states.last_step_was_effect = true;
+        states.remove_agent_state(node.id);
+        if !states.set_state(node.exit, value, Some(node.id)) {
+            return Err(FlowError::Internal {
+                handler: "dispatch_agent",
+                detail: "Output: frame stack empty on set_state".into(),
+            });
         }
+        Ok(FlowStep::Continue)
     }
 
     async fn step_inner(

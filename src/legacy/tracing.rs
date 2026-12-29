@@ -18,7 +18,11 @@ impl LlmBackend for TracingClient {
         self.inner.options()
     }
 
-    async fn execute(&self, messages: &[Message]) -> Result<ClientResponse, ClientError> {
+    async fn execute(
+        &self,
+        messages: &[Message],
+        _headers: &http::HeaderMap,
+    ) -> Result<ClientResponse, ClientError> {
         let provider = self.inner.provider();
         tracing::debug!(
             provider = %provider.as_str(),

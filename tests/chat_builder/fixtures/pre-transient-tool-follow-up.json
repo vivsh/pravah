@@ -1,0 +1,266 @@
+{
+  "snapshot_version": 16,
+  "graph_fingerprint": "v1:8b3ca559233ca771968991dbed73f47b8db8b437e820223272bc74afdf69d17e",
+  "state": {
+    "execution_id": "01a2c269-b8eb-7bb1-a799-0dc1c5fa7c36",
+    "application_state": [
+      {
+        "name": "null",
+        "schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "title": "null",
+          "type": "null"
+        }
+      },
+      null
+    ],
+    "next_agent_sequence": 3,
+    "frames": [
+      {
+        "graph_path": [],
+        "write_epoch": 2,
+        "edges": [
+          {
+            "edge": 0,
+            "epoch": 1,
+            "value": null
+          },
+          {
+            "edge": 1,
+            "epoch": 2,
+            "value": {
+              "input": "hello",
+              "key": "req-22"
+            }
+          }
+        ],
+        "node_epochs": [
+          {
+            "node": 0,
+            "epoch": 1
+          },
+          {
+            "node": 1,
+            "epoch": 2
+          }
+        ],
+        "checkpoints": [
+          {
+            "node": 1,
+            "value": {
+              "checkpoint": {
+                "control_state": null,
+                "guidance": null,
+                "input": {
+                  "input": "hello",
+                  "key": "req-22"
+                },
+                "metrics": {
+                  "calls_by_tool": {
+                    "search": 1
+                  },
+                  "consecutive_tool_rounds": 1,
+                  "input_tokens": 0,
+                  "last_proposal_fingerprint": "6261fee38e33470ae34aa83588a8f57bf077cf1813594376c75fc26d8b7365ba",
+                  "last_result_fingerprint": "eb04d34b255ded51d2c809e615a59afae78bb7c6a82fe41f2a59e359cd2e8df9",
+                  "model_turns": 1,
+                  "output_tokens": 0,
+                  "recoverable_failures": 0,
+                  "repeated_proposals": 1,
+                  "repeated_results": 1,
+                  "tool_calls": 1,
+                  "tool_rounds": 1
+                },
+                "phase": {
+                  "kind": "dispatch"
+                },
+                "resolved": {
+                  "instructions": "",
+                  "memory": null,
+                  "model": "test:///test",
+                  "provider_config": null,
+                  "resources": [],
+                  "tools": [
+                    "search"
+                  ]
+                },
+                "selected_tools": [
+                  "search"
+                ],
+                "session_id": "key:01a2c269-b8eb-7bb1-a799-0dc1c5fa7c36",
+                "version": 9
+              },
+              "effect": "generate",
+              "version": 9
+            }
+          }
+        ]
+      }
+    ],
+    "waiting": {
+      "kind": "agent",
+      "frame_depth": 1,
+      "node": 1,
+      "request": {
+        "version": 2,
+        "id": "4b7f781d-ff28-50ba-b873-5f303227c582",
+        "persist": null,
+        "operation": "generate",
+        "session_id": "key:01a2c269-b8eb-7bb1-a799-0dc1c5fa7c36",
+        "model": "test:///test",
+        "options": {
+          "cache": null,
+          "input_schema": null,
+          "max_output_tokens": null,
+          "name": "typed::null::1::agent_to_string",
+          "preamble": "",
+          "provider_config": null,
+          "response_format": {
+            "kind": "json_schema",
+            "schema": {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "title": "string",
+              "type": "string"
+            }
+          },
+          "temperature": null,
+          "thinking": null,
+          "tool_choice": "auto",
+          "tools": [
+            [
+              "search",
+              "",
+              {
+                "properties": {
+                  "query": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "query"
+                ],
+                "type": "object"
+              }
+            ]
+          ]
+        },
+        "entries": [
+          {
+            "id": "1ea0177a-22a4-52bd-bcc4-5a99238e3fde",
+            "position": 0,
+            "session_id": "key:01a2c269-b8eb-7bb1-a799-0dc1c5fa7c36",
+            "agent_id": "typed::null::1::agent_to_string",
+            "evicted": false,
+            "message": {
+              "key": "req-22",
+              "role": {
+                "role": "user"
+              },
+              "content": "\"hello\""
+            }
+          },
+          {
+            "id": "fd512e4e-0c17-5d3f-b302-770d50a87b80",
+            "position": 1,
+            "session_id": "key:01a2c269-b8eb-7bb1-a799-0dc1c5fa7c36",
+            "agent_id": "typed::null::1::agent_to_string",
+            "evicted": false,
+            "message": {
+              "role": {
+                "role": "assistant_tool_calls",
+                "calls": [
+                  {
+                    "id": "id",
+                    "name": "search",
+                    "args": {
+                      "query": "hello"
+                    }
+                  }
+                ]
+              },
+              "content": ""
+            }
+          },
+          {
+            "id": "2d174e7d-0b3a-5add-a491-9ca7a5fbb658",
+            "position": 2,
+            "session_id": "key:01a2c269-b8eb-7bb1-a799-0dc1c5fa7c36",
+            "agent_id": "typed::null::1::agent_to_string",
+            "evicted": false,
+            "message": {
+              "role": {
+                "role": "tool",
+                "call_id": "id"
+              },
+              "content": "\"done\""
+            }
+          }
+        ],
+        "guidance": [],
+        "budget_conclusion": false,
+        "compact": false,
+        "last_usage": null,
+        "total_input": null,
+        "total_output": null
+      }
+    }
+  },
+  "history": {
+    "entries": [
+      {
+        "id": "1ea0177a-22a4-52bd-bcc4-5a99238e3fde",
+        "position": 0,
+        "session_id": "key:01a2c269-b8eb-7bb1-a799-0dc1c5fa7c36",
+        "agent_id": "typed::null::1::agent_to_string",
+        "evicted": false,
+        "message": {
+          "key": "req-22",
+          "role": {
+            "role": "user"
+          },
+          "content": "\"hello\""
+        }
+      },
+      {
+        "id": "fd512e4e-0c17-5d3f-b302-770d50a87b80",
+        "position": 1,
+        "session_id": "key:01a2c269-b8eb-7bb1-a799-0dc1c5fa7c36",
+        "agent_id": "typed::null::1::agent_to_string",
+        "evicted": false,
+        "message": {
+          "role": {
+            "role": "assistant_tool_calls",
+            "calls": [
+              {
+                "id": "id",
+                "name": "search",
+                "args": {
+                  "query": "hello"
+                }
+              }
+            ]
+          },
+          "content": ""
+        }
+      },
+      {
+        "id": "2d174e7d-0b3a-5add-a491-9ca7a5fbb658",
+        "position": 2,
+        "session_id": "key:01a2c269-b8eb-7bb1-a799-0dc1c5fa7c36",
+        "agent_id": "typed::null::1::agent_to_string",
+        "evicted": false,
+        "message": {
+          "role": {
+            "role": "tool",
+            "call_id": "id"
+          },
+          "content": "\"done\""
+        }
+      }
+    ],
+    "next_position": 3,
+    "last_usage": null,
+    "total_input": null,
+    "total_output": null
+  }
+}

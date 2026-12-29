@@ -34,17 +34,13 @@ fn catalogue() -> Vec<(&'static str, ToolDefinition, Value)> {
     vec![
         (
             "staff.retrieve",
-            ToolDefinition::new(
-                "find_staff_member".into(),
-                "Find staff".into(),
-                input.clone(),
-            ),
+            ToolDefinition::new("find_staff_member", "Find staff", input.clone()),
             json!({"type":"object","required":["staff_id","email"],"additionalProperties":false,
                 "properties":{"staff_id":{"type":"integer"},"email":{"type":["string","null"],"format":"email"}}}),
         ),
         (
             "visits.list",
-            ToolDefinition::new("list_staff_visits".into(), "List visits".into(), input),
+            ToolDefinition::new("list_staff_visits", "List visits", input),
             json!({"type":"array","items":{"type":"object","required":["status"],
                 "properties":{"status":{"enum":["arrived","left"]}},"additionalProperties":false}}),
         ),

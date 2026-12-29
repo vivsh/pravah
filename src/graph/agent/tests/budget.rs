@@ -346,7 +346,11 @@ impl LlmBackend for RecordedClient {
         &self.options
     }
 
-    async fn execute(&self, messages: &[Message]) -> Result<ClientResponse, ClientError> {
+    async fn execute(
+        &self,
+        messages: &[Message],
+        _headers: &http::HeaderMap,
+    ) -> Result<ClientResponse, ClientError> {
         let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
         state.options.push(self.options.clone());
         state.messages.push(messages.to_vec());
@@ -395,7 +399,7 @@ fn tool_response(calls: Vec<ToolCall>) -> ClientResponse {
 fn output_response(text: &str) -> ClientResponse {
     ClientResponse::new(
         Provider::OpenAi,
-        ClientOutput::Output(json!({ "text": text })),
+        ClientOutput::Json(json!({ "text": text })),
     )
 }
 

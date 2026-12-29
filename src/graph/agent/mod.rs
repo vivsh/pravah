@@ -41,6 +41,7 @@ mod external;
 mod intervention;
 mod json_tool;
 use json_tool::JsonToolContract;
+pub(crate) use json_tool::compile_local;
 pub(crate) use json_tool::{validate_json_children, validate_json_outcome, validate_json_snapshot};
 mod output;
 mod payload;
@@ -65,11 +66,13 @@ use control::{AgentDecisionKind, AgentLoopData, ControlStateUpdate};
 pub use definition::Agent;
 use definition::ConfigurationData;
 use definition::{AgentConfigurator, AgentController};
-use payload::AgentPayloadView;
+use payload::{AgentPayloadView, has_json_tools};
 use support::*;
 
 const PAYLOAD_VERSION: u32 = 6;
 const JSON_PAYLOAD_VERSION: u32 = 7;
+const CHAT_PAYLOAD_VERSION: u32 = 8;
+const JSON_CHAT_PAYLOAD_VERSION: u32 = 9;
 const CHECKPOINT_VERSION: u32 = 9;
 
 /// Validates the identity duplicated in an agent's generic continuation payload.
@@ -136,6 +139,9 @@ pub(crate) fn namespace_payload_handler(payload: &mut Value, handler_key: &str) 
 /// It contains graph-safe metadata only; runtime services and codecs stay in
 /// the handler registry.
 pub(crate) struct AgentPayload {
+    /// Optional model-facing Chat contract, separate from the VM submission schema.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_input: Option<super::chat::ChatInputContract>,
     /// Optional immutable data supplied to the configure function.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub configuration: Option<ConfigurationData>,
@@ -348,6 +354,7 @@ where
     let missing_configure = configure.is_none();
     let mut build = AgentBuild {
         payload: AgentPayload {
+            chat_input: None,
             configuration,
             version,
             agent_id: String::new(),

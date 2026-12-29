@@ -1,6 +1,8 @@
-//! Operation-local Rath streaming; provisional events never enter VM state or history.
+//! Operation-local ModelCogs streaming; provisional events never enter VM state or history.
 
+use super::TurnData;
 use super::{AgentError, AgentExecutor, AgentOperation, AgentRequest, AgentResponse};
+use crate::ChatTurnContext;
 use crate::clients::{ClientError, ErrorKind, LlmEvent};
 use crate::graph::{AgentClientOperation, GraphError, Value};
 use futures::StreamExt;
@@ -17,9 +19,55 @@ impl AgentExecutor {
     /// errors, mid-stream failures and premature EOF return portable failures without fallback.
     /// Dropping this future stops local consumption, not necessarily remote generation/billing.
     /// The callback handles its own delivery errors; it cannot modify the runtime through this API.
-    pub async fn execute_stream<F, Fut>(
+    pub async fn execute_stream<F, Fut>(&self, request: &AgentRequest, on_event: F) -> AgentResponse
+    where
+        F: FnMut(Uuid, LlmEvent) -> Fut + Send,
+        Fut: Future<Output = ()> + Send,
+    {
+        self.execute_stream_prepared(request, None, on_event).await
+    }
+
+    /// Streams Chat work with caller-supplied reference data for the originating turn.
+    /// The context is borrowed for this dispatch and excluded from durable requests and responses.
+    pub async fn execute_stream_with_turn_context<F, Fut>(
         &self,
         request: &AgentRequest,
+        context: &ChatTurnContext,
+        on_event: F,
+    ) -> AgentResponse
+    where
+        F: FnMut(Uuid, LlmEvent) -> Fut + Send,
+        Fut: Future<Output = ()> + Send,
+    {
+        self.execute_stream_prepared(
+            request,
+            Some(&TurnData::Reference(context.clone())),
+            on_event,
+        )
+        .await
+    }
+
+    /// Streams a detached typed generation. Invalid context fails before effects or callbacks.
+    pub async fn execute_stream_with_transient<T: serde::Serialize, F, Fut>(
+        &self,
+        request: &AgentRequest,
+        data: &T,
+        on_event: F,
+    ) -> Result<AgentResponse, GraphError>
+    where
+        F: FnMut(Uuid, LlmEvent) -> Fut + Send,
+        Fut: Future<Output = ()> + Send,
+    {
+        let fields = request.validate_transient(data)?;
+        Ok(self
+            .execute_stream_prepared(request, Some(&fields), on_event)
+            .await)
+    }
+
+    pub(crate) async fn execute_stream_prepared<F, Fut>(
+        &self,
+        request: &AgentRequest,
+        context: Option<&TurnData>,
         mut on_event: F,
     ) -> AgentResponse
     where
@@ -27,11 +75,15 @@ impl AgentExecutor {
         Fut: Future<Output = ()> + Send,
     {
         if !matches!(request.operation.as_ref(), AgentOperation::Generate { .. }) {
-            return self.execute(request).await;
+            return self.execute_prepared(request, context).await;
         }
+        let context = match request.dispatch_context(context) {
+            Ok(context) => context,
+            Err(()) => return AgentResponse::missing_transient(request.id()),
+        };
         let mut response = AgentResponse::new(request.id(), Ok(Value::NULL));
         let result = self
-            .generate_stream(request, &mut response, &mut on_event)
+            .generate_stream(request, context, &mut response, &mut on_event)
             .await;
         finish_response(response, result)
     }
@@ -40,6 +92,7 @@ impl AgentExecutor {
     async fn generate_stream<F, Fut>(
         &self,
         request: &AgentRequest,
+        context: Option<&TurnData>,
         completion: &mut AgentResponse,
         on_event: &mut F,
     ) -> Result<Value, GraphError>
@@ -49,9 +102,11 @@ impl AgentExecutor {
     {
         self.persist(request.persist.as_deref().unwrap_or_default(), completion)
             .await?;
-        let (client, messages) = self.prepare_generation(request, completion).await?;
+        let (client, messages) = self
+            .prepare_generation(request, context, completion)
+            .await?;
         let mut stream = client
-            .execute_stream(&messages)
+            .stream(&messages)
             .await
             .map_err(|source| execution_error(&client, source))?;
         while let Some(event) = stream.next().await {
@@ -75,6 +130,7 @@ impl AgentExecutor {
     async fn prepare_generation(
         &self,
         request: &AgentRequest,
+        context: Option<&TurnData>,
         completion: &mut AgentResponse,
     ) -> Result<(crate::clients::Client, Vec<crate::clients::Message>), GraphError> {
         let AgentOperation::Generate { model, options, .. } = request.operation.as_ref() else {
@@ -85,7 +141,7 @@ impl AgentExecutor {
         let options = super::super::options::deserialize(options)
             .map_err(|error| GraphError::AgentRequestValidation(error.to_string()))?;
         let messages = self
-            .prepare_messages(request.operation.as_ref(), &options, completion)
+            .prepare_messages(request.operation.as_ref(), &options, context, completion)
             .await?;
         let client = self.client(model, options).await?;
         Ok((client, messages))
@@ -105,7 +161,7 @@ fn finish_response(
     response
 }
 
-/// Normalizes execution failures without flattening Rath's typed diagnostics.
+/// Normalizes execution failures without flattening ModelCogs's typed diagnostics.
 fn execution_error(client: &crate::clients::Client, source: ClientError) -> GraphError {
     let source = if source.provider().is_none() {
         source.with_context(client.provider(), "generation")

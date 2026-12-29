@@ -68,7 +68,7 @@ impl Context {
             deps: Deps::default(),
             http_client: None,
             http_timeout_secs: conf.http_timeout_secs.unwrap_or(30),
-            providers: Arc::new(ProviderRegistry::with_builtins()),
+            providers: Arc::new(ProviderRegistry::with_builtin_transports()),
             model_resolver: None,
             #[cfg(feature = "mcp")]
             mcp_servers: Arc::new(BTreeMap::new()),

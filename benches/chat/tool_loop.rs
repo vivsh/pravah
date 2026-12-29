@@ -41,12 +41,16 @@ impl LlmBackend for ToolModel {
     fn options(&self) -> &ClientOptions {
         &self.options
     }
-    async fn execute(&self, messages: &[Message]) -> Result<ClientResponse, ClientError> {
+    async fn execute(
+        &self,
+        messages: &[Message],
+        _headers: &http::HeaderMap,
+    ) -> Result<ClientResponse, ClientError> {
         let output = if messages
             .last()
             .is_some_and(|m| matches!(m.role, pravah::clients::Role::Tool { .. }))
         {
-            ClientOutput::Output(serde_json::json!("answer"))
+            ClientOutput::Json(serde_json::json!("answer"))
         } else {
             ClientOutput::ToolCalls {
                 text: None,

@@ -130,6 +130,7 @@ fn validate_generation(
     operation: &AgentOperation,
 ) -> Result<(), GraphError> {
     let AgentOperation::Generate {
+        required_transient_schema,
         session_id,
         model,
         options,
@@ -143,11 +144,13 @@ fn validate_generation(
     let EdgeAgentPhase::Dispatch { conclusion } = checkpoint.phase else {
         return Err(invalid());
     };
-    let expected = request::generation(
-        &AgentPayloadView::read(payload)?,
-        &checkpoint,
-        conclusion.is_some(),
-    )?;
+    let definition = AgentPayloadView::read(payload)?;
+    if required_transient_schema.as_ref()
+        != definition.required_transient_schema(&checkpoint.input)?
+    {
+        return Err(invalid());
+    }
+    let expected = request::generation(&definition, &checkpoint, conclusion.is_some())?;
     if session_id != &checkpoint.session_id
         || expected.get("model").and_then(Value::as_str) != Some(model.as_str())
         || expected.get("options") != Some(options)

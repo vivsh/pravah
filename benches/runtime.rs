@@ -78,10 +78,14 @@ impl LlmBackend for BenchmarkClient {
         &self.options
     }
 
-    async fn execute(&self, _messages: &[Message]) -> Result<ClientResponse, ClientError> {
+    async fn execute(
+        &self,
+        _messages: &[Message],
+        _headers: &http::HeaderMap,
+    ) -> Result<ClientResponse, ClientError> {
         Ok(ClientResponse::new(
             Provider::OpenAi,
-            ClientOutput::Output(json!({"answer": "done"})),
+            ClientOutput::Json(json!({"answer": "done"})),
         ))
     }
 }

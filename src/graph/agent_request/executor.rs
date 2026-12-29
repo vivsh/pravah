@@ -1,9 +1,10 @@
 //! Stateless worker execution: dependencies are shared, completion state belongs to the VM.
 
 use super::{AgentError, AgentOperation, AgentRequest, AgentResponse};
+use crate::graph::chat::TurnData;
 use crate::graph::{AgentClientOperation, GraphError, HandlerRegistry, Value};
 use crate::history::{DynCompactor, DynHistoryStore};
-use crate::{Compactor, Context, HistoryStore};
+use crate::{ChatTurnContext, Compactor, Context, HistoryStore};
 use futures::future::BoxFuture;
 use std::sync::Arc;
 
@@ -65,9 +66,45 @@ impl AgentExecutor {
     }
 
     /// Completes one operation without retry or fallback. Later failures retain earlier acknowledgements.
+    /// When [`AgentRequest::requires_transient`] is true, use [`Self::execute_with_transient`]
+    /// instead. Missing context yields a preflight rejection that must not be saved as a completion.
     pub async fn execute(&self, request: &AgentRequest) -> AgentResponse {
+        self.execute_prepared(request, None).await
+    }
+
+    /// Completes Chat work with caller-supplied transient reference data.
+    /// Supply it only for the originating turn. The request and response never carry it.
+    pub async fn execute_with_turn_context(
+        &self,
+        request: &AgentRequest,
+        context: &ChatTurnContext,
+    ) -> AgentResponse {
+        self.execute_prepared(request, Some(&TurnData::Reference(context.clone())))
+            .await
+    }
+
+    /// Validates and supplies fields to a detached typed generation before any effects.
+    /// A preflight error leaves the request pending. Deliver only successful completions.
+    pub async fn execute_with_transient<T: serde::Serialize>(
+        &self,
+        request: &AgentRequest,
+        data: &T,
+    ) -> Result<AgentResponse, GraphError> {
+        let fields = request.validate_transient(data)?;
+        Ok(self.execute_prepared(request, Some(&fields)).await)
+    }
+
+    pub(crate) async fn execute_prepared(
+        &self,
+        request: &AgentRequest,
+        context: Option<&TurnData>,
+    ) -> AgentResponse {
+        let context = match request.dispatch_context(context) {
+            Ok(context) => context,
+            Err(()) => return AgentResponse::missing_transient(request.id()),
+        };
         let mut response = AgentResponse::new(request.id(), Ok(Value::NULL));
-        let result = self.execute_stages(request, &mut response).await;
+        let result = self.execute_stages(request, context, &mut response).await;
         response.outcome = result.map_err(|error| {
             AgentError::from_execution_error(&error).unwrap_or_else(|_| {
                 AgentError::new("diagnostics", "could not encode failure diagnostics")
@@ -80,12 +117,13 @@ impl AgentExecutor {
     async fn execute_stages(
         &self,
         request: &AgentRequest,
+        context: Option<&TurnData>,
         response: &mut AgentResponse,
     ) -> Result<Value, GraphError> {
         self.persist(request.persist.as_deref().unwrap_or_default(), response)
             .await?;
         match request.operation.as_ref() {
-            AgentOperation::Generate { .. } => self.generate(request, response).await,
+            AgentOperation::Generate { .. } => self.generate(request, context, response).await,
             AgentOperation::PersistHistory => Ok(Value::NULL),
             _ => self.callback(request, response).await,
         }
@@ -158,10 +196,11 @@ impl AgentExecutor {
             .map_err(|error| GraphError::HistoryPersistence(error.to_string()))
     }
 
-    /// Performs request preparation and one ordinary Rath generation without an intermediate request.
+    /// Performs request preparation and one ordinary ModelCogs generation without an intermediate request.
     async fn generate(
         &self,
         request: &AgentRequest,
+        context: Option<&TurnData>,
         completion: &mut AgentResponse,
     ) -> Result<Value, GraphError> {
         let AgentOperation::Generate { model, options, .. } = request.operation.as_ref() else {
@@ -172,7 +211,7 @@ impl AgentExecutor {
         let options = super::options::deserialize(options)
             .map_err(|error| GraphError::AgentRequestValidation(error.to_string()))?;
         let messages = self
-            .prepare_messages(request.operation.as_ref(), &options, completion)
+            .prepare_messages(request.operation.as_ref(), &options, context, completion)
             .await?;
         let client = self.client(model, options).await?;
         let response = client.execute(&messages).await.map_err(|source| {
@@ -190,7 +229,7 @@ impl AgentExecutor {
         Ok(response)
     }
 
-    /// Constructs through the authoritative Rath registry without fallback or retained clients.
+    /// Constructs through the authoritative ModelCogs registry without fallback or retained clients.
     async fn client(
         &self,
         model: &str,
@@ -198,7 +237,7 @@ impl AgentExecutor {
     ) -> Result<crate::clients::Client, GraphError> {
         self.context
             .providers()
-            .llm(model, options)
+            .llm_with(model, options)
             .await
             .map_err(|source| GraphError::AgentClient {
                 operation: AgentClientOperation::Create,
@@ -213,6 +252,7 @@ impl AgentExecutor {
         &self,
         operation: &AgentOperation,
         options: &crate::clients::ClientOptions,
+        context: Option<&TurnData>,
         completion: &mut AgentResponse,
     ) -> Result<Vec<crate::clients::Message>, GraphError> {
         let AgentOperation::Generate {
@@ -228,7 +268,11 @@ impl AgentExecutor {
                 "expected generation".into(),
             ));
         };
+        let dispatch_user = render_current_user(entries, context)?;
         let mut borrowed = entries.iter().collect::<Vec<_>>();
+        if let Some((position, user)) = &dispatch_user {
+            borrowed[*position] = user;
+        }
         let mut guidance = guidance.clone();
         let policy = self.compaction_policy(*compact)?;
         let view = compaction_view(operation, options, &guidance, &borrowed)?;
@@ -331,6 +375,33 @@ impl AgentExecutor {
     }
 }
 
+/// Makes one dispatch copy of the current user message, before admission and trimming.
+fn render_current_user(
+    entries: &[crate::HistoryEntry],
+    context: Option<&TurnData>,
+) -> Result<Option<(usize, crate::HistoryEntry)>, GraphError> {
+    use crate::clients::Role;
+
+    let Some(context) = context else {
+        return Ok(None);
+    };
+    if matches!(context, TurnData::Reference(data) if data.is_empty()) {
+        return Ok(None);
+    }
+    let (position, user) = entries
+        .iter()
+        .enumerate()
+        .rfind(|(_, entry)| matches!(entry.message.role, Role::User))
+        .ok_or_else(|| {
+            GraphError::AgentRequestValidation(
+                "Chat context requires a current user message".into(),
+            )
+        })?;
+    let mut user = user.clone();
+    user.message.content = context.render(&user.message.content)?;
+    Ok(Some((position, user)))
+}
+
 /// Borrows generation inputs and separates completed exchanges from the protected current exchange.
 fn compaction_view<'a>(
     operation: &'a AgentOperation,
@@ -363,4 +434,26 @@ fn compaction_view<'a>(
         total_input: *total_input,
         total_output: *total_output,
     })
+}
+
+impl AgentRequest {
+    fn validate_transient<T: serde::Serialize>(&self, value: &T) -> Result<TurnData, GraphError> {
+        let schema = self.operation.transient_schema().ok_or_else(|| {
+            GraphError::AgentRequestValidation(
+                "this operation does not require transient fields".into(),
+            )
+        })?;
+        TurnData::fields(value, &crate::graph::chat::compile_transient(schema)?)
+    }
+
+    // Only the marked generation can see typed fields. Ordinary operations include
+    // tools and nested agents, which may belong to different conversations.
+    fn dispatch_context<'a>(&self, data: Option<&'a TurnData>) -> Result<Option<&'a TurnData>, ()> {
+        match (self.requires_transient(), data) {
+            (true, Some(TurnData::Fields(_))) => Ok(data),
+            (true, _) => Err(()),
+            (false, Some(TurnData::Fields(_))) => Ok(None),
+            (false, _) => Ok(data),
+        }
+    }
 }

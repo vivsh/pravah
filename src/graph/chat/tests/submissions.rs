@@ -19,7 +19,7 @@ fn submission_checks_match_serde() -> Result<(), ValueError> {
         serde_json::json!([]),
     ] {
         let value = to_value(json)?;
-        let decoded = ChatRequest::decode(&value);
+        let decoded = ChatRequest::decode(&value, false);
         let serde = from_value::<ChatRequest<Value>>(value);
         assert_eq!(decoded.is_ok(), serde.is_ok());
         if let (Ok(decoded), Ok(serde)) = (decoded, serde) {
@@ -36,7 +36,7 @@ fn submission_input_remains_shared() -> Result<(), ValueError> {
     let value = Value::object([("input", input.clone()), ("key", Value::NULL)])?;
     let mut decoded = None;
     let allocations = allocation_counter::measure(|| {
-        decoded = Some(ChatRequest::decode(&value));
+        decoded = Some(ChatRequest::decode(&value, false));
     });
     let decoded = decoded
         .transpose()?

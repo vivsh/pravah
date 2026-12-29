@@ -4,8 +4,8 @@ use serde_json::json;
 fn contract(output: JsonValue) -> JsonToolContract {
     JsonToolContract::new(
         ToolDefinition::new(
-            "lookup".into(),
-            "Look up".into(),
+            "lookup",
+            "Look up",
             json!({
                 "type":"object", "properties":{"id":{"type":"integer","minimum":1}},
                 "required":["id"], "additionalProperties":false,
@@ -74,7 +74,7 @@ fn mismatched_handler_contract_is_rejected() {
 /// Optional result validation is explicitly unrestricted, while false rejects every success.
 #[test]
 fn unrestricted_and_false_output_schemas() {
-    let definition = ToolDefinition::new("any".into(), "".into(), json!({"type":"object"}));
+    let definition = ToolDefinition::new("any", "", json!({"type":"object"}));
     let any = JsonToolContract::new(definition, None).expect("contract");
     assert_eq!(
         any.definition.get("output_schema"),
@@ -102,7 +102,7 @@ fn validation_diagnostics_omit_values() {
 fn child_bindings_and_version_gate_are_checked() {
     let agent = Agent::<String>::root().tools(|tools| {
         tools.json(
-            ToolDefinition::new("lookup".into(), "Look up".into(), json!({"type":"object"})),
+            ToolDefinition::new("lookup", "Look up", json!({"type":"object"})),
             None,
             |_, _| async { Ok(json!(null)) },
         )

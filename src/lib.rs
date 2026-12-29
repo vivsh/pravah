@@ -17,8 +17,8 @@ pub use graph::{
     Agent, AgentClientOperation, AgentConfig, AgentDecision, AgentDirective, AgentError,
     AgentExecutor, AgentInterventionPoint, AgentLoop, AgentLoopMetrics, AgentResponse, AgentResume,
     AgentSuspension, AgentToolProposal, AgentToolResult, Chat, ChatBuilder, ChatRequest, ChatStep,
-    ChatTurn, CompiledFlow, EitherFlow, Flow, GraphError, McpResourceRef, Runtime, Snapshot, Step,
-    Suspension, ToolFilter, ToolInfo, Toolset, TypedMark, TypedVar, compile,
+    ChatTurn, ChatTurnContext, CompiledFlow, EitherFlow, Flow, GraphError, McpResourceRef, Runtime,
+    Snapshot, Step, Suspension, ToolFilter, ToolInfo, Toolset, TypedMark, TypedVar, compile,
 };
 #[cfg(feature = "mcp")]
 pub use graph::{McpError, McpResourceInfo, McpServer};
