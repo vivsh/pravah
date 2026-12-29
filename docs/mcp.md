@@ -8,7 +8,7 @@ Enable MCP support:
 
 ```toml
 [dependencies]
-pravah = { version = "0.4.27", features = ["mcp"] }
+pravah = { version = "0.4.28", features = ["mcp"] }
 ```
 
 ## Register an MCP Server

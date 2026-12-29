@@ -263,7 +263,7 @@ should be idempotent or deduplicated as appropriate.
 
 ```toml
 [dependencies]
-pravah = "0.4.27"
+pravah = "0.4.28"
 schemars = "1"
 serde = { version = "1", features = ["derive"] }
 ```

@@ -10,26 +10,12 @@ permissions:
 jobs:
   rust:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: pravah
     steps:
       - uses: actions/checkout@v4
-        with:
-          path: pravah
-      - name: Check out ModelCogs
-        uses: actions/checkout@v4
-        with:
-          repository: vivsh/modelcogs
-          ref: 766978b122222507052d5a7a5e17e092b370c3f5
-          path: modelcogs
-          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: pravah
       - name: Formatting
         run: cargo fmt --all -- --check
       - name: Clippy
@@ -52,5 +38,5 @@ jobs:
           cargo run --quiet -p pravah --example graph_agent_control --features testing
           cargo run --quiet -p pravah --example graph_diagram
           cargo run --quiet -p pravah --example graph_chat_builder --features testing
-      - name: Verify the Pravah package against the pinned ModelCogs checkout
-        run: cargo package -p pravah --config 'patch.crates-io.modelcogs.path="../modelcogs"'
+      - name: Verify the Pravah package
+        run: cargo package -p pravah
